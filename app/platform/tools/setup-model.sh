@@ -23,9 +23,9 @@ set -e
 cd "$(dirname "$0")/.." || exit 1  # app/platform
 
 # Версии пайплайнов. Вкладка «Обновления» подсказывает поднимать их здесь.
-MFLUX_VERSION=0.22.0
-# mflux не ограничивает Pillow сверху, а Pillow 13 на Python 3.12 падает при импорте (numbers._IntegralLike).
-MFLUX_PILLOW="pillow<13"
+MFLUX_VERSION=0.24.0
+# mflux 0.24 требует Pillow 13, а тот на Python 3.12 падает при импорте (numbers._IntegralLike) — окружение на 3.13.
+MFLUX_PYTHON=3.13
 FLUX2_VERSION=v3.1.0
 FLUX2_URL="https://github.com/VincentGourbin/flux-2-swift-mlx/releases/download/$FLUX2_VERSION/Flux2CLI-$FLUX2_VERSION-macOS.zip"
 LTX_VERSION=v0.16.2
@@ -157,15 +157,15 @@ token_help() {
   Токен — как пароль: в файлы проекта его не клади."
 }
 
-# --- фото: mflux (Qwen, Z-Image, Krea, Ideogram) и Flux2CLI (FLUX.2) ---
+# --- фото: mflux (Qwen, Z-Image, Krea, Ideogram, FLUX 3 Klein) и Flux2CLI (FLUX.2) ---
 
 # Готовность — по запуску, а не по файлу: зависимость может встать и не импортироваться.
 install_mflux() {
   ! "$MFLUX_ENV/bin/mflux-generate-qwen" --help >/dev/null 2>&1 || return 0
   echo "→ ставлю mflux $MFLUX_VERSION в $MFLUX_ENV"
   mkdir -p "$PHOTO_HOME"
-  uv venv --quiet --allow-existing --python 3.12 "$MFLUX_ENV"
-  uv pip install --quiet --python "$MFLUX_ENV/bin/python" "mflux==$MFLUX_VERSION" "$MFLUX_PILLOW"
+  uv venv --quiet --allow-existing --python "$MFLUX_PYTHON" "$MFLUX_ENV"
+  uv pip install --quiet --python "$MFLUX_ENV/bin/python" "mflux==$MFLUX_VERSION"
   "$MFLUX_ENV/bin/mflux-generate-qwen" --help >/dev/null || fail "mflux не запускается в своём окружении — вывод выше"
 }
 

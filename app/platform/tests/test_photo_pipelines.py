@@ -54,6 +54,19 @@ class MfluxArgvTest(unittest.TestCase):
         self.assertEqual(pairs(argv)["--preset"], "V4_QUALITY_48")
         self.assertNotIn("--steps", argv)
 
+    def test_flux3_klein_has_no_negative_or_guidance(self):
+        # mflux-generate-flux3 падает на --negative-prompt, а --guidance дистиллят игнорирует.
+        argv = self.build(model="flux3-klein")
+        flags = pairs(argv)
+        self.assertEqual(argv[0], "mflux-generate-flux3")
+        self.assertEqual(flags["--base-model"], "flux3-image-klein")
+        self.assertEqual(flags["--steps"], "16")
+        for absent in ("--guidance", "--image", "--negative-prompt"):
+            self.assertNotIn(absent, " ".join(argv))
+        for payload in ({"guidance": 5}, {"negative_prompt": "blur"}):
+            with self.assertRaises(params.ValidationError):
+                spec_for(model="flux3-klein", **payload)
+
     def test_img2img_inverts_strength(self):
         argv = self.build(mode="img2img", source=SRC, model="krea-2", strength=0.75)
         at = argv.index("--image")

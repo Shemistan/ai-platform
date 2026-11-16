@@ -67,6 +67,12 @@ CATALOG = (
         default_for=(IMG2IMG, INPAINT, OUTPAINT),
     ),
     Model(
+        "flux3-klein", "FLUX 3 Klein", MFLUX,
+        "5,6B, новое поколение FLUX: детализация и текст на картинке; без негативного промпта",
+        modes=(TXT2IMG,), steps=(8, 16, 24), max_steps=32,
+        command="mflux-generate-flux3", weights="flux-3-image-klein-mflux-q8", base_model="flux3-image-klein",
+    ),
+    Model(
         "z-image-turbo", "Z-Image Turbo", MFLUX,
         "6B, самая быстрая и лёгкая",
         modes=(TXT2IMG, IMG2IMG), steps=(6, 9, 12), max_steps=20,

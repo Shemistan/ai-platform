@@ -93,7 +93,7 @@ class SettingsTest(unittest.TestCase):
             (models_dir / model.weights).mkdir(parents=True)
             (models_dir / model.weights / photo_models.MARKER).touch()
             photo_home = root / "photogen"
-            mflux_bin = photo_home / "mflux-0.22.0" / "bin"
+            mflux_bin = photo_home / "mflux-0.24.0" / "bin"
             mflux_bin.mkdir(parents=True)
             (mflux_bin / "mflux-generate-qwen").write_text("#!/bin/sh\n")
             (mflux_bin / "mflux-generate-qwen").chmod(0o755)
@@ -138,7 +138,7 @@ class MfluxEnvTest(unittest.TestCase):
         model = next(m for m in photo_models.CATALOG if m.id == "z-image-turbo")
         (models_dir / model.weights).mkdir(parents=True)
         (models_dir / model.weights / photo_models.MARKER).touch()
-        self.mflux_bin = self.root / "photogen" / "mflux-0.22.0" / "bin"
+        self.mflux_bin = self.root / "photogen" / "mflux-0.24.0" / "bin"
         self.calls = self.root / "uv-calls"
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
@@ -167,7 +167,7 @@ class MfluxEnvTest(unittest.TestCase):
         self.install()
 
         calls = self.calls.read_text().splitlines()
-        self.assertIn("mflux==0.22.0 pillow<13", calls[-1])
+        self.assertIn("mflux==0.24.0", calls[-1])
         self.assertIn(f"AIP_PHOTO_MFLUX_BIN={self.mflux_bin}", (self.root / "local.mk").read_text())
 
         self.install()
@@ -180,7 +180,7 @@ class MfluxEnvTest(unittest.TestCase):
 
         self.install()
 
-        self.assertIn("mflux==0.22.0 pillow<13", self.calls.read_text())
+        self.assertIn("mflux==0.24.0", self.calls.read_text())
 
     def test_env_that_still_fails_stops_the_install(self):
         uv = self.root / "bin" / "uv"
@@ -272,7 +272,7 @@ class Flux2ExtrasTest(unittest.TestCase):
             flux_bin.write_text(f'#!/bin/sh\necho "$*" >> "{exports}"\n[ "$(wc -l < "{exports}")" -gt 1 ]\n')
             flux_bin.chmod(0o755)
             # mflux «стоит»: его hf пишет, с чем его позвали, и кладёт веса как настоящий.
-            mflux_bin = photo_home / "mflux-0.22.0" / "bin"
+            mflux_bin = photo_home / "mflux-0.24.0" / "bin"
             mflux_bin.mkdir(parents=True)
             (mflux_bin / "mflux-generate-qwen").write_text("#!/bin/sh\n")
             (mflux_bin / "mflux-generate-qwen").chmod(0o755)

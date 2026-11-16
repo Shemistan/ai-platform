@@ -250,7 +250,7 @@ render, index, news …, bot …, bridge). Проверки — `make check` (ru
 ## Модели
 
 Фото: Z-Image Turbo (по умолчанию), Krea-2, Qwen-Image-2512, Ideogram 4,
-FLUX.2 Klein-9B/Dev. Видео: LTX-2.5 Q4 (по умолчанию), LTX-2.3 Q4, Wan 2.2.
+FLUX.2 Klein-9B/Dev, FLUX 3 Klein (mflux 0.24, окружение на Python 3.13). Видео: LTX-2.5 Q4 (по умолчанию), LTX-2.3 Q4, Wan 2.2.
 Апскейл: SeedVR2. Диктор: SadTalker (CPU, окружение в `~/.local/share/avatar`).
 Расшифровка (монтаж, моушн, вкладка «Расшифровка»): Whisper Large V3 Turbo (по умолчанию), Whisper Large V3, Qwen3-ASR 1.7B +
 ForcedAligner — mlx-audio в `~/.local/share/montage`, веса в `<AIP_MODELS_DIR>/asr/`; моушн — HyperFrames

@@ -6,7 +6,7 @@
 AIP_MODELS_DIR=/Volumes/External SSD/local_models
 
 # Фото: окружение mflux и Flux2CLI (make models M=<модель фото>).
-AIP_PHOTO_MFLUX_BIN=$(HOME)/.local/share/photogen/mflux-0.22.0/bin
+AIP_PHOTO_MFLUX_BIN=$(HOME)/.local/share/photogen/mflux-0.24.0/bin
 AIP_PHOTO_FLUX2_CMD=$(HOME)/.local/share/photogen/flux2cli-v3.1.0/Flux2CLI
 
 # Видео: окружения ltx-2-mlx и запускателя Wan (make models M=<модель видео>).

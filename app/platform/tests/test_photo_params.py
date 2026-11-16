@@ -117,10 +117,10 @@ class EditModesTest(unittest.TestCase):
 
 
 class CatalogTest(unittest.TestCase):
-    def test_six_models_in_the_order_of_the_brief(self):
+    def test_seven_models_in_the_order_of_the_brief(self):
         self.assertEqual(
             [m.label for m in models.CATALOG],
-            ["FLUX.2 [dev]", "Qwen-Image-2512", "FLUX.2 Klein 9B", "Z-Image Turbo", "Krea 2", "Ideogram 4"],
+            ["FLUX.2 [dev]", "Qwen-Image-2512", "FLUX.2 Klein 9B", "FLUX 3 Klein", "Z-Image Turbo", "Krea 2", "Ideogram 4"],
         )
         for mode in models.MODES:
             self.assertTrue(any(mode in m.modes for m in models.CATALOG), mode)
