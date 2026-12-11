@@ -1,7 +1,7 @@
 ---
 тип: adr
 статус: предложено
-обновлено: 2026-10-17
+обновлено: 2026-12-11
 ---
 
 # 0010. Лицензии движков озвучки и голоса Charon для публикуемых выпусков
@@ -21,11 +21,12 @@
 |---|---|---|---|
 | `silero` (v5.5 ru) | `app/narrator/CLAUDE.md`, `voices.py` | CC BY-NC (своего LICENSE рядом с весами нет: `silero/v5_5_ru.pt` без файлов) | нет |
 | `fish` (Fish Audio S2 Pro) | `mlx-audio/models--mlx-community--fish-audio-s2-pro-bf16/…/README.md` | `fish-audio-research`: «Non-commercial use: Free», коммерческое — отдельно | нет |
-| `higgs` (Higgs TTS 3, по умолчанию у платформы) | `mlx-audio/models--bosonai--higgs-audio-v3-tts-4b/…/LICENSE` | Boson Higgs TTS 3 Research and Non-Commercial; **Creator Use Grant** (разд. II-A) разрешает публиковать и монетизировать контент на своих каналах | да, с упоминанием Boson AI и согласием владельца клонируемого голоса |
+| `higgs` (Higgs TTS 3, запасной у платформы) | `mlx-audio/models--bosonai--higgs-audio-v3-tts-4b/…/LICENSE` | Boson Higgs TTS 3 Research and Non-Commercial; **Creator Use Grant** (разд. II-A) разрешает публиковать и монетизировать контент на своих каналах | да, с упоминанием Boson AI и согласием владельца клонируемого голоса |
 | `espeech` (ESpeech-TTS-1 RL-V2) | `ESpeech-TTS-1_RL-V2/README.md` | apache-2.0 | да |
 | `moss` (MOSS-TTS v1.5 + Audio Tokenizer) | карточки обеих моделей | apache-2.0 | да |
 | `qwen3` (Qwen3-TTS 1.7B) | карточка модели | apache-2.0 | да |
 | `chatterbox` (multilingual v3) | карточка модели | mit (в звуке водяной знак) | да |
+| `drama3` (Fish Audio Drama 3, по умолчанию у платформы) | `LICENSE` модели, прочитана 2026-12-11 | Fish Audio Community 1.0: коммерция бесплатна при доходе до $500 тыс. в год, выход принадлежит автору; живой голос — с согласием | да |
 | `supertonic` (Supertonic 3) | `supertonic3/LICENSE` | BigScience OpenRAIL-M: ограничения по применению, не по коммерции | да |
 
 Условия Creator Use Grant у Higgs (LICENSE, разд. II-A и IV(b)):
@@ -65,7 +66,9 @@ Generative AI Prohibited Use Policy (выдача себя за другого �
    `app/platform/aiplatform/audio/voices.py`: `silero` и `fish`. Шаг
    «Публикация» не отправляет выпуск, озвученный ими (CMP-018, тест
    `NcVoicePublishTest`), и предлагает переозвучить.
-2. Higgs остаётся движком по умолчанию: Creator Use Grant разрешает
+2. Движок по умолчанию — Drama 3 (с 2026-12-11), Higgs — запасной. Лицензия
+   Drama 3 разрешает монетизацию при доходе до $500 тыс. в год. У Higgs
+   Creator Use Grant разрешает
    монетизируемый контент на своих каналах. Условие гранта — упоминание
    Boson AI в подписи публикуемого выпуска. Пока его нет, это нарушение
    гранта; нужна отдельная задача на строку в хвосте подписи.
@@ -90,6 +93,9 @@ Generative AI Prohibited Use Policy (выдача себя за другого �
 - [ ] Лицензия Fish Audio S2 Pro: https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.
 - [ ] Higgs Creator Use Grant: подходит ли канал под «Digital Creator» и
       какой текст упоминания Boson AI ставить в подпись.
+- [ ] Drama 3, LICENSE разд. IV(a): «product or service that uses any portion» —
+      заметно указать «Built with Fish Audio». Относится ли это к видео с готовой
+      озвучкой, по тексту неясно.
 - [ ] После проверки — статус ADR «принято», при запрете Charon — смена
       голоса по умолчанию по п. 3.
 

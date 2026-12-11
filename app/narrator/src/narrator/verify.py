@@ -110,7 +110,8 @@ def _spoken(heard: str) -> str:
 
 def compare(source: str, heard: str) -> tuple[float, list[str]]:
     """Доля слов источника, найденных в распознанном тексте, и список ненайденных."""
-    src_words = words(source)
+    # Латиница и теги остаются в тексте для Drama 3: читаем их так же, как распознанное.
+    src_words = words(_spoken(source))
     src = [number_key(w) for w in src_words]
     got = [number_key(w) for w in digits_to_words(words(_spoken(heard)))]
     if not src:

@@ -100,6 +100,9 @@ def answer(prompt: str) -> str:
         ]
         beats.append({"title": "Подписывайся", "text": "Подписывайся, чтобы не пропустить следующий выпуск."})
         return json.dumps({"beats": beats}, ensure_ascii=False)
+    if task == "cues":
+        first = re.split(r"(?<=[.!?])\s+", _body(prompt))[0]
+        return json.dumps({"cues": [{"start": _words(first, 5), "tag": "serious"}]}, ensure_ascii=False)
     if task == "narration":
         return json.dumps(narration(_body(prompt)), ensure_ascii=False)
     if task == "summary":

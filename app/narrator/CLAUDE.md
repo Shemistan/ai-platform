@@ -33,8 +33,8 @@ WebFetch и WebSearch, `source.md`, аннотации в базе пишут п
 - Движки: `espeech` — ESpeech-TTS-1, нужна видеокарта; `silero` — Silero
   v5.5, секунды на CPU, лицензия CC BY-NC; `supertonic` — Supertonic 3,
   быстро на CPU. Ударения ESpeech и Supertonic ставит RUAccent. Для
-  сравнения — пять моделей на mlx-audio: `higgs`, `fish`, `moss`, `qwen3`,
-  `chatterbox` (`src/narrator/mlx_engines.py`), только Mac на Apple Silicon.
+  сравнения — шесть моделей на mlx-audio: `higgs`, `fish`, `moss`, `qwen3`,
+  `chatterbox`, `drama3` (`src/narrator/mlx_engines.py`), только Mac на Apple Silicon.
 - Голоса-клоны (`espeech` и mlx): `Charon` (Gemini TTS), `M1`, `Shem`,
   `Shem-v2`, `Shem-v3` (`CLONE_VOICES` в `synth.py`); синтетические образцы —
   `src/narrator/voices/`, живой голос (Shem) — только `<папка моделей>/voices/`

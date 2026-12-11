@@ -8,11 +8,11 @@
 #   espeech    — лучшее качество, нужна видеокарта, ~0,4× реального времени
 #   silero     — Silero v5.5, ~37× реального времени на CPU, лицензия CC BY-NC
 #   supertonic — Supertonic 3, ~5× реального времени на CPU
-#   higgs, fish, moss, qwen3, chatterbox — большие модели на mlx-audio для
+#   higgs, fish, moss, qwen3, chatterbox, drama3 — большие модели на mlx-audio для
 #   сравнения (make models-mlx), только Mac на Apple Silicon
 # Переменная окружения NARRATOR_ENGINE, если задана, главнее этой строки.
 # По умолчанию espeech: его веса ставит make models. Платформа без явного
-# AIP_AUDIO_ENGINE берёт первый движок с весами: higgs → espeech → silero.
+# AIP_AUDIO_ENGINE берёт первый движок с весами: drama3 → higgs → espeech → silero.
 ENGINE ?= $(or $(NARRATOR_ENGINE),espeech)
 # Голос: espeech и модели mlx — Charon (по умолчанию), M1, Shem, Shem-v2, Shem-v3; silero — eugene, aidar, baya, kseniya, xenia;
 # supertonic — M1…M5, F1…F5. Пусто — голос движка по умолчанию.
@@ -193,7 +193,7 @@ models: ## один раз: скачать модели (~3,7 ГБ) в папк�
 	uv sync --locked --all-extras
 	sh tools/fetch-models.sh
 
-models-mlx: ## скачать модели для сравнения (E="qwen3 chatterbox", без E — все пять, ~45 ГБ)
+models-mlx: ## скачать модели для сравнения (E="qwen3 chatterbox", без E — все шесть, ~70 ГБ)
 	uv sync --locked --all-extras
 	./narrate setup --mlx $(or $(E),all)
 

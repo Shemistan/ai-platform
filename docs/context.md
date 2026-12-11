@@ -93,7 +93,7 @@ narrator: `make news-collect news-agent news-judge`; «с вечера» — `WI
 4. `plan` (text) — LLM: `plan.json`, слайды и промпты картинок/роликов (`slides.py`).
 5. `images` (plan) — картинки слайдов: «Фото» или загрузка.
 6. `clips` (plan) — до 3 роликов: «Видео» или загрузка.
-7. `voice` (text) — озвучка: «Аудио» или свой mp3.
+7. `voice` (text) — озвучка: «Аудио» или свой mp3; для Drama 3 LLM ставит теги эмоций (`cues.json`, в `text.md` их нет).
 8. `render` (poster, plan, images, clips, voice) — ffmpeg `video.mp4` 16:9 (`render.py`, `motion.py`);
    движение только при появлении слайда, `slide_motion` выключает и его (PRD-031); слайд встаёт на
    свою фразу по паузам в озвучке — `timing.py` (BE-016).
@@ -207,7 +207,7 @@ render, index, news …, bot …, bridge). Проверки — `make check` (ru
 
 - `cli.py` команды · `bridge.py` JSON для платформы · `synth.py` движки, кэш блоков,
   сборка mp3, голоса-клоны `CLONE_VOICES` · `mlx_engines.py` + `mlx_worker.py` модели
-  mlx-audio (higgs, fish, moss, qwen3, chatterbox) в отдельном процессе ·
+  mlx-audio (higgs, fish, moss, qwen3, chatterbox, drama3) в отдельном процессе ·
   `models.py` пути к весам · `normalize.py`, `lexicon.py` текст → произношение ·
   `stress.py` ударения RUAccent · `script.py` блоки текста · `verify.py` проверка
   распознаванием (faster-whisper) · `fetch.py` скачивание статьи (trafilatura) ·
@@ -217,7 +217,7 @@ render, index, news …, bot …, bridge). Проверки — `make check` (ru
   `audit.py` комплаенс-журнал · `voices/` образцы · `news/` сбор, дайджест,
   обложки, источники, база `news.db`.
 - Движки TTS: `espeech` (по умолчанию, GPU), `silero` (CPU, CC BY-NC), `supertonic`
-  (CPU), mlx-движки; Higgs (MLX) — движок дайджеста. Голоса: Charon, M1, Shem, Shem-v2, Shem-v3.
+  (CPU), mlx-движки; Drama 3 (MLX) — движок дайджеста, запасной Higgs. Голоса: Charon, M1, Shem, Shem-v2, Shem-v3.
 - Данные движка (вне git): `library/<год>/<мес>/<день>/<slug>/` (source.md,
   script.txt, meta.json, check.md, mp3), `library/news/news.db`,
   `library/telegram.json` (подписчики), `telegram_tems.md` (каналы). Токен бота — `NARRATOR_TELEGRAM_TOKEN`

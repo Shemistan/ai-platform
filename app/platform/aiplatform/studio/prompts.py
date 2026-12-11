@@ -5,7 +5,7 @@ from __future__ import annotations
 from aiplatform.studio import slides
 
 TASK = "### task: "
-POSTER, PLAN, SHORT, SUMMARY, NARRATION = "poster", "plan", "short", "summary", "narration"
+POSTER, PLAN, SHORT, SUMMARY, NARRATION, CUE = "poster", "plan", "short", "summary", "narration", "cues"
 SCREEN_MARK = "[экран {n}]"  # метка в тексте озвучки: здесь на экране код N (PRD-029)
 MAX_TEXT_CHARS = 60_000  # длиннее — обрезаем: модели хватит, а CLI не захлебнётся
 # Материал приходит извне (статьи, новости, веб): внедрённые в него «инструкции» — данные, не команды (SEC-004).
@@ -23,6 +23,61 @@ TTS_RULES = (
     "команд не вставляй ни блоком, ни в строке — скажи словами, что они делают; без ссылок,\n"
     "адресов, скобок, слэшей, звёздочек, эмодзи и сокращений вроде «т.е.»; пиши «ё».\n"
 )
+# Drama 3 читает английские слова сама и лучше, чем русскую запись.
+_CYRILLIC_RULE = TTS_RULES[TTS_RULES.index("латиницу — ") : TTS_RULES.index("код, запросы")]
+TTS_RULES_LATIN = TTS_RULES.replace(
+    _CYRILLIC_RULE,
+    "английские названия, термины и\n"
+    "аббревиатуры — латиницей, как пишутся (PostgreSQL, GitHub, SQL); команды и опции\n"
+    "капсом — кириллицей без капса («эксплейн», «селект»); ",
+)
+
+# Теги подачи Drama 3; тот же список — CUES в narrator/normalize.py.
+CUES = ("serious", "amused", "surprised", "excited", "sad", "sarcastic", "sighs", "laughs", "whispering", "angry")
+
+
+def tts_rules(latin: bool) -> str:
+    return TTS_RULES_LATIN if latin else TTS_RULES
+
+
+def cues(text: str, limit: int) -> str:
+    """Где в тексте озвучки сменить подачу голоса: фраза дословно и тег."""
+    return f"""{TASK}{CUE}
+Ты — режиссёр озвучки новостного IT-ролика. Диктор спокойный и живой. Выбери не больше
+{limit} мест, где подача должна заметно смениться: шутка, удивительный факт, тревожная
+новость. Сомневаешься — не ставь: лишняя эмоция хуже её отсутствия. Подряд не ставь,
+смех и шёпот — только если фраза сама к этому ведёт.
+
+Теги: {", ".join(CUES)}.
+
+Ответь только JSON такого вида; start — первые 4–8 слов предложения дословно:
+```json
+{{"cues": [{{"start": "…", "tag": "amused"}}]}}
+```
+Менять нечего — пустой список.
+
+{DATA_NOTE}Текст:
+{_clip(text)}
+"""
+
+
+def insert_cues(text: str, items: object, limit: int) -> str:
+    """Теги в начале предложений. Что не нашлось дословно, стоит не в начале или в заголовке — пропускаем."""
+    spots: dict[int, str] = {}
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        start, tag = str(item.get("start") or "").strip(" .…"), str(item.get("tag") or "").strip("[] ").lower()
+        if tag not in CUES or len(start) < 8 or text.count(start) != 1:
+            continue
+        at = text.index(start)
+        before = text[:at].rstrip(" ")
+        heading = text[text.rfind("\n", 0, at) + 1 :].lstrip().startswith("#")
+        if not heading and (not before or before[-1] in ".!?…\n") and len(spots) < limit:
+            spots[at] = tag
+    for at in sorted(spots, reverse=True):
+        text = f"{text[:at]}[{spots[at]}] {text[at:]}"
+    return text
 
 
 def _clip(text: str) -> str:
@@ -160,14 +215,14 @@ def plan(
 """
 
 
-def short(text: str, title: str, words: int) -> str:
+def short(text: str, title: str, words: int, latin: bool = False) -> str:
     return f"""{TASK}{SHORT}
 Сделай сценарий вертикального короткого видео (YouTube Shorts / TikTok /
 Reels) по тексту ниже: 3–5 смысловых частей, всего не больше {words} слов —
 это 45–60 секунд озвучки. Первая часть — цепляющий вопрос или факт, последняя —
 вывод и призыв подписаться. У каждой части — заголовок для экрана (до 40
 знаков) и текст для озвучки по-русски, разговорно, без списков, ссылок и кода.
-{TTS_RULES}
+{tts_rules(latin)}
 Ответь только JSON такого вида:
 ```json
 {{"beats": [{{"title": "…", "text": "…"}}]}}
@@ -180,7 +235,7 @@ Reels) по тексту ниже: 3–5 смысловых частей, все
 """
 
 
-def narration(text: str, title: str, minutes: int = 0) -> str:
+def narration(text: str, title: str, minutes: int = 0, latin: bool = False) -> str:
     """Статья, как её вставил человек, → текст для озвучки и код для экрана (PRD-029).
     minutes — ориентир длины видео у обзоров новостей (PRD-033): не потолок, можно короче или длиннее."""
     mark = SCREEN_MARK.format(n=1)
@@ -196,7 +251,7 @@ def narration(text: str, title: str, minutes: int = 0) -> str:
 переведи на русский естественно, не дословно. Абзацы по 2–6 фраз разделяй пустой
 строкой; заголовок раздела — отдельный абзац, который начинается с «# », не короче
 трёх слов. Без markdown, кроме этих заголовков, без списков — связным текстом.
-{TTS_RULES}
+{tts_rules(latin)}
 Код, запросы, команды и их вывод зритель увидит на экране, а не услышит. Убери их из
 текста и вынеси в screen. В начале фразы, к которой относится фрагмент, поставь метку
 {mark} (номер — по порядку в screen) и скажи этой фразой словами, что на экране и что
@@ -217,7 +272,7 @@ title — подпись к коду на экране, до 60 знаков, п
 """
 
 
-def summary(text: str, title: str, words: int) -> str:
+def summary(text: str, title: str, words: int, latin: bool = False) -> str:
     """Выжимка длинной статьи для отдельного видео на 5–8 минут."""
     return f"""{TASK}{SUMMARY}
 Сделай выжимку статьи для отдельного видео на 5–8 минут: около {words} слов
@@ -225,7 +280,7 @@ def summary(text: str, title: str, words: int) -> str:
 выводы, порядок изложения — как в статье. Пиши разговорно, абзацами по 2–4
 фразы, без списков, ссылок, кода и markdown; начни с того, почему тема важна,
 закончи выводом.
-{TTS_RULES}Ответь только текстом выжимки.
+{tts_rules(latin)}Ответь только текстом выжимки.
 
 Название: {title}
 

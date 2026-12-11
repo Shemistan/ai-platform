@@ -45,8 +45,8 @@ cd app/narrator && make models            # ~3,7 ГБ: ESpeech, Silero, Superton
 
 Модели ложатся в `/Volumes/External SSD/local_models`; без внешнего диска —
 `export NARRATOR_MODELS_DIR=~/local_models` до `make models`. После этого
-озвучка по умолчанию — ESpeech. Higgs (движок дайджеста, клон голоса на
-MLX) ставится отдельно: `make models-mlx E=higgs`; когда его веса на месте,
+озвучка по умолчанию — ESpeech. Drama 3 (движок дайджеста, клон голоса
+на MLX, 24 ГБ) ставится отдельно: `make models-mlx E=drama3`, запасной — `E=higgs`; когда веса на месте,
 платформа берёт его сама. Чего не хватает — пишет баннер «Проблемы» вверху
 страниц с командой установки.
 

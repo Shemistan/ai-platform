@@ -174,6 +174,8 @@ class AudioEngineFeaturesTest(AudioServerCase):
         _, split = self.json("POST", "/api/audio/split", {"text": "# Раз\n\nтекст\n\n# Два\n\nтекст\n"})
         self.assertEqual([a["title"] for a in split["articles"]], ["Раз", "Два"])
         self.assertEqual(self.json("POST", "/api/audio/preview", {})[0], 400)
+        for engine in ("drama3", []):
+            self.assertEqual(self.json("POST", "/api/audio/preview", {"text": "Раз\n", "engine": engine})[0], 200)
 
     def test_library_texts(self):
         _, library = self.json("GET", "/api/audio/library")
@@ -281,6 +283,10 @@ class DefaultEngineTest(AudioServerCase):
     def test_higgs_first_when_installed(self):
         module = self.given(live_engines({"higgs", "espeech", "silero"}))
         self.assertEqual(module.config.default_engine, "higgs")
+
+    def test_drama3_goes_before_higgs(self):
+        module = self.given(live_engines({"drama3", "higgs", "espeech"}))
+        self.assertEqual(module.config.default_engine, "drama3")
 
     def test_no_weights_banner_names_command(self):
         module = self.given(live_engines(set(), models_dir_exists=False))

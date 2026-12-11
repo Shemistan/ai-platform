@@ -1,7 +1,7 @@
 """Движки для сравнения на mlx-audio: Higgs Audio v3, Fish Audio S2 Pro, MOSS-TTS,
-Qwen3-TTS, Chatterbox Multilingual. Только Mac на Apple Silicon.
+Qwen3-TTS, Chatterbox Multilingual, Fish Audio Drama 3. Только Mac на Apple Silicon.
 
-Все пять клонируют голос с того же образца M1, что и ESpeech, — сравнивается
+Все шесть клонируют голос с того же образца M1, что и ESpeech, — сравнивается
 модель, а не тембр. Ударения они ставят сами: RUAccent здесь не участвует,
 ручные акуты из script.txt убираются.
 
@@ -25,6 +25,11 @@ from pathlib import Path
 from narrator import models
 
 MLX_AUDIO = "mlx-audio[tts]==0.5.8"
+# Drama 3 есть только в новых версиях; остальные движки проверены на старой, их не двигаем.
+MLX_AUDIO_DRAMA3 = "mlx-audio[tts]==0.6.10"
+# Higgs хранит кодек в bfloat16: numpy его не знает, и mlx-audio читает такие веса через
+# torch, но в своих зависимостях его не указывает — без этой строки модель не загрузится.
+TORCH = "torch==2.15.0"
 WORKER_PYTHON = "3.12"
 WORKER = Path(__file__).with_name("mlx_worker.py")
 CACHE_DIR = "mlx-audio"
@@ -42,6 +47,9 @@ class MlxEngine:
     # Параметры model.generate(): язык у каждой модели называется по-своему.
     kwargs: dict = field(default_factory=dict)
     extra_repos: tuple[str, ...] = ()
+    packages: tuple[str, ...] = (MLX_AUDIO,)
+    # Читает английские слова и теги подачи ([laughs]) сама: нормализация их не трогает.
+    latin: bool = False
 
 
 MLX_ENGINES: dict[str, MlxEngine] = {
@@ -54,6 +62,7 @@ MLX_ENGINES: dict[str, MlxEngine] = {
             10,
             "4B, только некоммерческая лицензия",
             {"temperature": 1.0, "max_new_tokens": 2048},
+            packages=(MLX_AUDIO, TORCH),
         ),
         MlxEngine(
             "fish",
@@ -88,6 +97,15 @@ MLX_ENGINES: dict[str, MlxEngine] = {
             {"lang_code": "ru"},
             ("mlx-community/S3TokenizerV2",),
         ),
+        MlxEngine(
+            "drama3",
+            "Fish Audio Drama 3",
+            "mlx-community/fish-audio-drama-3-4bit",
+            24,
+            "35B MoE в 4 битах, коммерция при доходе до $500 тыс. в год",
+            packages=(MLX_AUDIO_DRAMA3,),
+            latin=True,
+        ),
     )
 }
 
@@ -102,8 +120,14 @@ REVISIONS: dict[str, str] = {
     "OpenMOSS-Team/MOSS-Audio-Tokenizer": "3cd226ba2947efa357ef453bcad111b6eafba782",
     "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16": "a6eb4f68e4b056f1215157bb696209bc82a6db48",
     "mlx-community/chatterbox-multilingual-v3": "03565773edd72e949572557597af8063bb49a18a",
+    "mlx-community/fish-audio-drama-3-4bit": "2b0c8028998533972e77359cce56b8bf1c5d6d4a",
     "mlx-community/S3TokenizerV2": "e0c9886f0e1c35ae85b1f27277416fb19fc72bec",
 }
+
+
+def reads_latin(engine_id: str | None) -> bool:
+    engine = MLX_ENGINES.get(engine_id or "")
+    return engine is not None and engine.latin
 
 
 def cache_dir() -> Path:
@@ -115,9 +139,31 @@ def repo_dir(repo: str) -> Path:
     return cache_dir() / ("models--" + repo.replace("/", "--"))
 
 
+def _complete(repo: str) -> bool:
+    """Закреплённая ревизия скачана целиком: в snapshots файл появляется уже готовым.
+
+    Список файлов ревизии huggingface_hub кладёт в trees/<коммит>.json; нет его (старая
+    версия) — смотрим, что есть веса и все их части.
+    """
+    revision = REVISIONS[repo]
+    snapshot = repo_dir(repo) / "snapshots" / revision
+    try:
+        tree = repo_dir(repo) / "trees" / f"{revision}.json"
+        files = json.loads(tree.read_text(encoding="utf-8"))["files"]
+        return all((snapshot / name).exists() for name in files)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        indexes = [json.loads(p.read_text(encoding="utf-8")) for p in snapshot.glob("*.index.json")]
+        shards = {name for index in indexes for name in index.get("weight_map", {}).values()}
+    except (OSError, ValueError):
+        return False
+    weights = any(p.suffix in (".safetensors", ".bin", ".pt", ".pth") for p in snapshot.glob("*"))
+    return weights and all((snapshot / name).exists() for name in shards)
+
+
 def downloaded(engine: MlxEngine) -> bool:
-    repos = (engine.repo, *engine.extra_repos)
-    return all(any((repo_dir(repo) / "snapshots").glob("*/*")) for repo in repos)
+    return all(_complete(repo) for repo in (engine.repo, *engine.extra_repos))
 
 
 def problem(engine_id: str) -> str | None:
@@ -132,7 +178,7 @@ def problem(engine_id: str) -> str | None:
     return None
 
 
-def worker_command() -> list[str]:
+def worker_command(packages: tuple[str, ...] = (MLX_AUDIO,)) -> list[str]:
     """Команда воркера: $NARRATOR_MLX_WORKER или uv с отдельным окружением mlx-audio."""
     custom = os.environ.get("NARRATOR_MLX_WORKER")
     if custom:
@@ -141,7 +187,7 @@ def worker_command() -> list[str]:
         return shlex.split(custom)
     return [
         "uv", "run", "--quiet", "--no-project", "--python", WORKER_PYTHON,
-        "--with", MLX_AUDIO, "python", str(WORKER),
+        *(arg for package in packages for arg in ("--with", package)), "python", str(WORKER),
     ]  # fmt: skip
 
 
@@ -163,7 +209,11 @@ class Worker:
 
     def __init__(self, engine: MlxEngine, command: list[str] | None = None):
         self.engine = engine
-        cmd = [*(command or worker_command()), "--model", engine.repo]
+        # Ревизия нужна и офлайн: скачанное по коммиту не имеет refs/main в кэше.
+        cmd = [
+            *(command or worker_command(engine.packages)),
+            "--model", engine.repo, "--revision", REVISIONS[engine.repo],
+        ]  # fmt: skip
         try:
             self._proc = subprocess.Popen(
                 cmd,
@@ -221,10 +271,10 @@ class Worker:
         self.close()
 
 
-def check_environment() -> str:
+def check_environment(packages: tuple[str, ...] = (MLX_AUDIO,)) -> str:
     """Собирает окружение воркера (первый раз качает mlx-audio); возвращает его версию."""
     out = subprocess.run(
-        [*worker_command(), "--check"], capture_output=True, text=True, encoding="utf-8"
+        [*worker_command(packages), "--check"], capture_output=True, text=True, encoding="utf-8"
     )
     try:
         answer = json.loads(out.stdout.strip().splitlines()[-1])

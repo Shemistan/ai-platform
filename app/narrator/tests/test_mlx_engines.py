@@ -59,7 +59,7 @@ def requests(log):
 
 
 def test_engines_are_registered():
-    assert set(MLX_ENGINES) == {"higgs", "fish", "moss", "qwen3", "chatterbox"}
+    assert set(MLX_ENGINES) == {"higgs", "fish", "moss", "qwen3", "chatterbox", "drama3"}
     assert set(MLX_ENGINES) <= set(ENGINES) and set(MLX_ENGINES) <= set(CLONE_ENGINES)
     assert isinstance(make_synth(Settings(engine="moss")), MlxSynth)
     # Язык у каждой модели задаётся по-своему.
@@ -131,9 +131,9 @@ def test_missing_model_is_named_before_worker_starts(tmp_path, monkeypatch):
 
     # Скачаны и модель, и её токенизатор звука — движок готов.
     for repo in ("OpenMOSS-Team/MOSS-TTS-v1.5", "OpenMOSS-Team/MOSS-Audio-Tokenizer"):
-        snapshot = mlx_engines.repo_dir(repo) / "snapshots" / "abc"
+        snapshot = mlx_engines.repo_dir(repo) / "snapshots" / mlx_engines.REVISIONS[repo]
         snapshot.mkdir(parents=True)
-        (snapshot / "config.json").write_text("{}", encoding="utf-8")
+        (snapshot / "model.safetensors").write_text("", encoding="utf-8")
     assert mlx_engines.repo_dir(repo).parent == tmp_path / "mlx-audio"
     assert mlx_engines.problem("moss") is None
 
@@ -153,6 +153,29 @@ def test_worker_env_is_offline_and_points_to_models_dir(tmp_path, monkeypatch):
     command = mlx_engines.worker_command()
     assert command[:2] == ["uv", "run"] and mlx_engines.MLX_AUDIO in command
     assert command[-1].endswith("mlx_worker.py")
+
+
+def test_drama3_has_own_mlx_audio_and_pinned_revision(fake_worker, monkeypatch):
+    engine = MLX_ENGINES["drama3"]
+    old = mlx_engines.MLX_AUDIO
+    assert old not in engine.packages  # остальные движки остаются на своей версии
+    assert all(old in e.packages for e in MLX_ENGINES.values() if e is not engine)
+    # Без torch веса Higgs в bfloat16 не читаются: mlx-audio его сам не ставит.
+    assert mlx_engines.TORCH in MLX_ENGINES["higgs"].packages
+    seen = []
+    real = mlx_engines.subprocess.Popen
+    monkeypatch.setattr(
+        mlx_engines.subprocess, "Popen", lambda cmd, **kw: (seen.append(cmd), real(cmd, **kw))[1]
+    )
+    Worker(engine).close()
+    assert seen[0][-4:] == [
+        "--model", engine.repo, "--revision", mlx_engines.REVISIONS[engine.repo],
+    ]  # fmt: skip
+    monkeypatch.delenv("NARRATOR_MLX_WORKER")
+    command = mlx_engines.worker_command(MLX_ENGINES["higgs"].packages)
+    assert [command[i + 1] for i, arg in enumerate(command) if arg == "--with"] == [
+        old, mlx_engines.TORCH,
+    ]  # fmt: skip
 
 
 def test_worker_reports_failed_start(tmp_path, monkeypatch):
@@ -197,3 +220,40 @@ def test_live_voice_clone_needs_consent(fake_worker, tmp_path, monkeypatch):
     assert len(wav)
     (req,) = requests(fake_worker)
     assert req["ref_audio"] == str(voices / "shem.wav")
+
+
+def test_partial_or_foreign_download_is_not_ready(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARRATOR_MLX_CACHE", str(tmp_path))
+    engine = MLX_ENGINES["drama3"]
+    base = mlx_engines.repo_dir(engine.repo)
+    revision = mlx_engines.REVISIONS[engine.repo]
+
+    foreign = base / "snapshots" / "другой-коммит"
+    foreign.mkdir(parents=True)
+    (foreign / "model.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)  # воркер грузит только закреплённую ревизию
+
+    ours = base / "snapshots" / revision
+    ours.mkdir()
+    (ours / "config.json").touch()
+    assert not mlx_engines.downloaded(engine)  # загрузка только началась
+    (base / "trees").mkdir()
+    files = {name: {} for name in ("config.json", "a.safetensors", "b.safetensors")}
+    (base / "trees" / f"{revision}.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+    (ours / "a.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)  # второй части ещё нет
+    (ours / "b.safetensors").touch()
+    assert mlx_engines.downloaded(engine)
+
+
+def test_missing_shard_without_file_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARRATOR_MLX_CACHE", str(tmp_path))
+    engine = MLX_ENGINES["higgs"]
+    ours = mlx_engines.repo_dir(engine.repo) / "snapshots" / mlx_engines.REVISIONS[engine.repo]
+    ours.mkdir(parents=True)
+    index = {"weight_map": {"x": "a.safetensors", "y": "b.safetensors"}}
+    (ours / "model.safetensors.index.json").write_text(json.dumps(index), encoding="utf-8")
+    (ours / "a.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)
+    (ours / "b.safetensors").touch()
+    assert mlx_engines.downloaded(engine)

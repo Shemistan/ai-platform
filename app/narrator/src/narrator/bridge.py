@@ -57,17 +57,19 @@ class BridgeError(Exception):
 # --- текст ---------------------------------------------------------------
 
 
-def preview(text: str) -> dict:
+def preview(text: str, engine: str | None = None) -> dict:
     """Каким текст уйдёт в модель: сам текст, число изменённых строк и замечания."""
-    from narrator import normalize
+    from narrator import mlx_engines, normalize
 
+    latin = mlx_engines.reads_latin(engine)
     if not text.strip():
         return {"script": "", "changed": 0, "issues": []}
-    spoken = normalize.normalize(text)
+    spoken = normalize.normalize(text, latin)
+    plain = "\n".join(normalize.strip_cues(line) for line in spoken.split("\n"))
     issues = [
         {"line": i.line, "col": i.col, "level": "warning", "code": i.code, "message": i.message}
-        for i in script.lint(spoken)
-        if i.code != "EMPTY"
+        for i in script.lint(plain)
+        if i.code != "EMPTY" and not (latin and i.code == "LATIN")
     ]
     return {"script": spoken, "changed": normalize.changed(text, spoken), "issues": issues}
 
@@ -685,7 +687,7 @@ def run(args) -> dict:
         case "models":
             return models_view()
         case "preview":
-            return preview(sys.stdin.read())
+            return preview(sys.stdin.read(), args.engine)
         case "split":
             return split(sys.stdin.read())
         case "library":
@@ -744,7 +746,6 @@ def add_parser(sub) -> None:
         ("engines", "движки: голоса, параметры, почему не запустится"),
         ("voices", "образцы голосов-клонов"),
         ("models", "модели озвучки на диске"),
-        ("preview", "как прочитает модель текст со stdin"),
         ("split", "статьи markdown-файла со stdin"),
         ("library", "статьи библиотеки со статусами"),
         ("article-new", "статья из JSON со stdin: title, text, url, summary"),
@@ -760,6 +761,7 @@ def add_parser(sub) -> None:
         ("review", "файлы обзора"),
     ):
         b.add_parser(name, help=help_).add_argument("id")
+    b.add_parser("preview", help="как прочитает модель текст со stdin").add_argument("--engine")
     b.add_parser("fetch", help="скачать статью в библиотеку").add_argument("url")
     n = b.add_parser("top", help="события дня по важности")
     n.add_argument("--date")

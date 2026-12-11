@@ -47,7 +47,8 @@ def setup_mlx(ids: list[str]) -> int:
         return fail(f"движки mlx: {known} или all; не знаю {', '.join(unknown)}")
     chosen = list(mlx_engines.MLX_ENGINES) if "all" in ids else ids
     try:
-        print(f"окружение воркера: mlx-audio {mlx_engines.check_environment()}")
+        for packages in dict.fromkeys(mlx_engines.MLX_ENGINES[i].packages for i in chosen):
+            print(f"окружение воркера: mlx-audio {mlx_engines.check_environment(packages)}")
         for engine_id in chosen:
             engine = mlx_engines.MLX_ENGINES[engine_id]
             print(f"== {engine.label}: {engine.repo}, около {engine.size_gb:g} ГБ", flush=True)
@@ -236,17 +237,21 @@ def lint_file(path: Path) -> tuple[str, list[script.Issue]]:
     return text, issues
 
 
-def speakable_text(path: Path) -> str:
+def speakable_text(path: Path, engine: str) -> str:
     """Текст файла, приведённый к произношению; печатает, что изменилось и что осталось."""
-    from narrator.normalize import changed, normalize
+    from narrator.mlx_engines import reads_latin
+    from narrator.normalize import changed, normalize, strip_cues
 
+    latin = reads_latin(engine)
     raw = path.read_text(encoding="utf-8")
-    text = normalize(raw)
+    text = normalize(raw, latin)
     lines = changed(raw, text)
     if lines:
         print(f"{path.name}: к произношению приведено строк: {lines}", file=sys.stderr)
-    for issue in script.lint(text):
-        print(f"{path.name}:{issue}", file=sys.stderr)
+    plain = "\n".join(strip_cues(line) for line in text.split("\n"))
+    for issue in script.lint(plain):
+        if not (latin and issue.code == "LATIN"):
+            print(f"{path.name}:{issue}", file=sys.stderr)
     return text
 
 
@@ -275,7 +280,7 @@ def synth_entry(d: Path, synth, title: str = "", notify: bool = True) -> int:
     if not meta.summary.strip():
         return fail(f"{d / META_NAME}: пустой summary — опиши статью для реестра")
     # Цифры, латиницу и сокращения нормализатор переводит сам: сырой текст не ошибка.
-    blocks = script.parse(speakable_text(d / SCRIPT))
+    blocks = script.parse(speakable_text(d / SCRIPT, synth.settings.engine))
     if not blocks:
         return fail(f"{d / SCRIPT}: текст для озвучки пуст")
     try:
@@ -349,7 +354,7 @@ def cmd_say(args) -> int:
         return fail(f"{src}: нет файла")
     work = say_dir() / say_name(src)
     work.mkdir(parents=True, exist_ok=True)
-    text = speakable_text(src)
+    text = speakable_text(src, args.engine)
     blocks = script.parse(text)
     if not blocks:
         return fail(f"{src}: текст для озвучки пуст")
@@ -851,7 +856,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mlx",
         nargs="+",
         metavar="ДВИЖОК",
-        help="скачать модели для сравнения: higgs, fish, moss, qwen3, chatterbox или all",
+        help="скачать модели для сравнения: higgs, fish, moss, qwen3, chatterbox, drama3 или all",
     )
     s.set_defaults(func=cmd_setup)
 

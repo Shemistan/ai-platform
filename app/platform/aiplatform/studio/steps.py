@@ -7,6 +7,7 @@
   text.md            — текст для озвучки (пересказ новостей или статья)
   source.md          — статья, как её вставил человек: из неё LLM готовит text.md (adapt_text)
   screen.json        — код для экрана из статьи: [{para, sent, kind: code, title, code, language}]
+  cues.json          — теги подачи для озвучки: {text: sha256, cues: [{start, tag}]} (Drama 3)
   post.md            — подпись к посту
   poster_prompt.md   — промпт постера (первого кадра)
   poster.png|jpg|webp — постер: сгенерирован локально или загружен
@@ -42,6 +43,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from aiplatform.audio import jobs as audio_jobs
 from aiplatform.audio import voices
 from aiplatform.core import audit, disk, log, media, schema
 from aiplatform.core import settings as core_settings
@@ -82,6 +84,8 @@ MAX_CLIPS = 3  # роликов на выпуск: ключевые момент
 UPSCALE_TARGETS = ("2k", "4k")
 TEMPOS = (0.75, 1.0, 1.25, 1.5, 1.75, 2.0)  # скорость озвучки в видео, как DOWNLOAD_TEMPOS у narrator
 SHORT_WORDS = 140
+CUES_FILE = "cues.json"  # какие теги подачи выбрала LLM для озвучки
+MAX_CUES, CUE_EVERY_CHARS = 5, 1200  # не больше пяти на выпуск и не чаще
 DRAFT_SCALE = 0.5  # черновик — половина кадра
 POLL_S = 0.3
 
@@ -260,6 +264,40 @@ def speak(ctx: StepContext, text: str, target: Path, what: str) -> Path:
     svc.renderer.tag_ai(target, ctx.cancel)  # синтетический голос — метка в ID3 (CMP-011)
     svc.cache.put(entry, target)
     return target
+
+
+def latin_engine(settings: dict) -> bool:
+    engine = voices.ENGINES.get(settings.get("engine"))
+    return engine is not None and engine.cues
+
+
+def with_cues(ctx: StepContext, text: str) -> str:
+    """Текст с тегами подачи для движка, который их понимает; text.md остаётся чистым — по нему слайды и подписи.
+
+    Выбор LLM лежит в cues.json: повтор шага не меняет текст и берёт озвучку из кэша.
+    Не вышло — озвучиваем без тегов: они украшение, а не повод сорвать выпуск."""
+    limit = min(MAX_CUES, len(text) // CUE_EVERY_CHARS)
+    if not latin_engine(ctx.settings) or not limit:
+        return text
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    saved = read_meta(ctx.path(CUES_FILE))
+    if saved.get("text") != digest or ctx.state.get("fresh"):  # «перезапустить шаг» — нужен новый вариант
+        try:
+            data = extract_json(llm(ctx, prompts.cues(text, limit)))
+        except StudioError as exc:
+            ctx.log(f"эмоции не расставлены ({exc}) — озвучка без них")
+            return text
+        found = data.get("cues") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            ctx.log("эмоции не расставлены (ответ не того вида) — озвучка без них")
+            return text
+        saved = {"text": digest, "cues": found}
+        ctx.write(CUES_FILE, json.dumps(saved, ensure_ascii=False, indent=2) + "\n")
+    out = prompts.insert_cues(text, saved.get("cues"), limit)
+    if len(out) > audio_jobs.MAX_TEXT:
+        return text
+    ctx.log(f"эмоций в озвучке: {out.count('[') - text.count('[')}")
+    return out
 
 
 def media_prompts(kind: str, plan: list[slides.Slide]) -> list[tuple[int, str]]:
@@ -451,7 +489,7 @@ def adapt_text(ctx: StepContext) -> None:
         return
     ctx.progress("LLM готовит текст к озвучке…")
     minutes = int(ctx.settings.get("target_minutes") or 0)
-    data = extract_json(llm(ctx, prompts.narration(source, ctx.project["title"], minutes)))
+    data = extract_json(llm(ctx, prompts.narration(source, ctx.project["title"], minutes, latin_engine(ctx.settings))))
     marked = str(data.get("text") or "").strip() if isinstance(data, dict) else ""
     items = data.get("screen") if isinstance(data, dict) and isinstance(data.get("screen"), list) else []
     text, screen = slides.split_screen(marked, items)
@@ -726,7 +764,7 @@ def step_voice(ctx: StepContext) -> None:
     text = require_text(ctx)
     for old in (ctx.dir / f"voice{ext}" for ext in AUDIO_EXT):
         old.unlink(missing_ok=True)
-    speak(ctx, text, ctx.path("voice.mp3"), "Озвучка")
+    speak(ctx, with_cues(ctx, text), ctx.path("voice.mp3"), "Озвучка")
 
 
 def _media_files(folder: Path, exts: tuple[str, ...]) -> list[Path]:
@@ -997,7 +1035,8 @@ def step_short(ctx: StepContext) -> None:
     if ctx.state.get("keep") and existing:
         beats = parse_short(json.loads(existing))  # сценарий поправил человек — не переписываем
     else:
-        beats = parse_short(extract_json(llm(ctx, prompts.short(text, ctx.project["title"], SHORT_WORDS))))
+        prompt = prompts.short(text, ctx.project["title"], SHORT_WORDS, latin_engine(ctx.settings))
+        beats = parse_short(extract_json(llm(ctx, prompt)))
         ctx.write(SHORT, json.dumps({"beats": beats}, ensure_ascii=False, indent=2) + "\n")
     ctx.remember(keep=False)
     script = "\n\n".join(b["text"] for b in beats) + "\n"
