@@ -489,6 +489,8 @@ def _terms(text: str, latin: bool = False) -> str:
         head, digits, tail = m[1], m[2], m[3]
         if re.fullmatch(rf"[{CYR}]+", head) and not head.isupper():
             return m[0]  # «в2» — обычный предлог со слипшимся числом
+        if latin and re.fullmatch(r"[A-Za-z]+", head) and head.lower() != "v":
+            return f"{head} {digits} {tail}".strip()  # «GPT4», «H100»: буквы модель прочтёт сама
         if head.lower() == "v":
             spoken = "версия"
         elif re.fullmatch(r"[A-Za-z]+", head):
@@ -599,6 +601,8 @@ def speakable(line: str, latin: bool = False) -> str:
     for pattern, repl in ABBREVIATIONS:
         text = re.sub(rf"(?<![{CYR}]){pattern}", repl, text, flags=re.I)
     text = _terms(text, latin)
+    if latin:  # «Qwen3» → «Qwen три», а не «Qwenтри»
+        text = re.sub(r"(?<=[A-Za-z])(?=\d)", " ", text)
     text = _numbers(text)
     if not latin:
         text = _latin(text)
@@ -647,7 +651,7 @@ def _merge_short(lines: list[str]) -> list[str]:
             start = None
     for n, (a, b) in enumerate(blocks):
         body = " ".join(x.strip() for x in lines[a:b]).removeprefix(HEADING_PREFIX.strip()).strip()
-        if not 0 < len(body.split()) < MIN_BLOCK_WORDS or len(blocks) == 1:
+        if not 0 < len(strip_cues(body).split()) < MIN_BLOCK_WORDS or len(blocks) == 1:
             continue
         sentence = body if body[-1] in ".!?…" else body + "."
         if n + 1 < len(blocks):

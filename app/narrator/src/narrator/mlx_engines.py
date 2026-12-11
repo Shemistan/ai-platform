@@ -139,9 +139,31 @@ def repo_dir(repo: str) -> Path:
     return cache_dir() / ("models--" + repo.replace("/", "--"))
 
 
+def _complete(repo: str) -> bool:
+    """Закреплённая ревизия скачана целиком: в snapshots файл появляется уже готовым.
+
+    Список файлов ревизии huggingface_hub кладёт в trees/<коммит>.json; нет его (старая
+    версия) — смотрим, что есть веса и все их части.
+    """
+    revision = REVISIONS[repo]
+    snapshot = repo_dir(repo) / "snapshots" / revision
+    try:
+        tree = repo_dir(repo) / "trees" / f"{revision}.json"
+        files = json.loads(tree.read_text(encoding="utf-8"))["files"]
+        return all((snapshot / name).exists() for name in files)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        indexes = [json.loads(p.read_text(encoding="utf-8")) for p in snapshot.glob("*.index.json")]
+        shards = {name for index in indexes for name in index.get("weight_map", {}).values()}
+    except (OSError, ValueError):
+        return False
+    weights = any(p.suffix in (".safetensors", ".bin", ".pt", ".pth") for p in snapshot.glob("*"))
+    return weights and all((snapshot / name).exists() for name in shards)
+
+
 def downloaded(engine: MlxEngine) -> bool:
-    repos = (engine.repo, *engine.extra_repos)
-    return all(any((repo_dir(repo) / "snapshots").glob("*/*")) for repo in repos)
+    return all(_complete(repo) for repo in (engine.repo, *engine.extra_repos))
 
 
 def problem(engine_id: str) -> str | None:

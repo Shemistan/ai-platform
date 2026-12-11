@@ -131,9 +131,9 @@ def test_missing_model_is_named_before_worker_starts(tmp_path, monkeypatch):
 
     # Скачаны и модель, и её токенизатор звука — движок готов.
     for repo in ("OpenMOSS-Team/MOSS-TTS-v1.5", "OpenMOSS-Team/MOSS-Audio-Tokenizer"):
-        snapshot = mlx_engines.repo_dir(repo) / "snapshots" / "abc"
+        snapshot = mlx_engines.repo_dir(repo) / "snapshots" / mlx_engines.REVISIONS[repo]
         snapshot.mkdir(parents=True)
-        (snapshot / "config.json").write_text("{}", encoding="utf-8")
+        (snapshot / "model.safetensors").write_text("", encoding="utf-8")
     assert mlx_engines.repo_dir(repo).parent == tmp_path / "mlx-audio"
     assert mlx_engines.problem("moss") is None
 
@@ -220,3 +220,40 @@ def test_live_voice_clone_needs_consent(fake_worker, tmp_path, monkeypatch):
     assert len(wav)
     (req,) = requests(fake_worker)
     assert req["ref_audio"] == str(voices / "shem.wav")
+
+
+def test_partial_or_foreign_download_is_not_ready(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARRATOR_MLX_CACHE", str(tmp_path))
+    engine = MLX_ENGINES["drama3"]
+    base = mlx_engines.repo_dir(engine.repo)
+    revision = mlx_engines.REVISIONS[engine.repo]
+
+    foreign = base / "snapshots" / "другой-коммит"
+    foreign.mkdir(parents=True)
+    (foreign / "model.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)  # воркер грузит только закреплённую ревизию
+
+    ours = base / "snapshots" / revision
+    ours.mkdir()
+    (ours / "config.json").touch()
+    assert not mlx_engines.downloaded(engine)  # загрузка только началась
+    (base / "trees").mkdir()
+    files = {name: {} for name in ("config.json", "a.safetensors", "b.safetensors")}
+    (base / "trees" / f"{revision}.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+    (ours / "a.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)  # второй части ещё нет
+    (ours / "b.safetensors").touch()
+    assert mlx_engines.downloaded(engine)
+
+
+def test_missing_shard_without_file_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("NARRATOR_MLX_CACHE", str(tmp_path))
+    engine = MLX_ENGINES["higgs"]
+    ours = mlx_engines.repo_dir(engine.repo) / "snapshots" / mlx_engines.REVISIONS[engine.repo]
+    ours.mkdir(parents=True)
+    index = {"weight_map": {"x": "a.safetensors", "y": "b.safetensors"}}
+    (ours / "model.safetensors.index.json").write_text(json.dumps(index), encoding="utf-8")
+    (ours / "a.safetensors").touch()
+    assert not mlx_engines.downloaded(engine)
+    (ours / "b.safetensors").touch()
+    assert mlx_engines.downloaded(engine)

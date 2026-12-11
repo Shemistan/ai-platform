@@ -41,9 +41,10 @@ class InsertTest(unittest.TestCase):
 
 
 class WithCuesTest(unittest.TestCase):
-    def ctx(self, folder, engine):
+    def ctx(self, folder, engine, state=None):
         return SimpleNamespace(
             settings={"engine": engine},
+            state=state or {},
             path=lambda name: Path(folder) / name,
             write=lambda name, text: (Path(folder) / name).write_text(text, encoding="utf-8"),
             log=lambda line: None,
@@ -60,6 +61,22 @@ class WithCuesTest(unittest.TestCase):
             self.assertIn("[sarcastic] Автор", first)
             self.assertEqual(steps.with_cues(self.ctx(tmp, "drama3"), text), first)
             self.assertEqual(llm.call_count, 1)
+            llm.return_value = json.dumps({"cues": []})  # «перезапустить шаг» — LLM спрашиваем заново
+            self.assertEqual(steps.with_cues(self.ctx(tmp, "drama3", {"fresh": True}), text), text)
+            self.assertEqual(llm.call_count, 2)
+            llm.return_value = "[]"  # ответ не того вида не запоминается
+            (Path(tmp) / steps.CUES_FILE).unlink()
+            self.assertEqual(steps.with_cues(self.ctx(tmp, "drama3"), text), text)
+            self.assertFalse((Path(tmp) / steps.CUES_FILE).exists())
+
+    def test_cancel_goes_up(self):
+        text = "Вышла новая версия базы. " * 60
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(steps, "llm", side_effect=steps.Canceled()),
+            self.assertRaises(steps.Canceled),
+        ):
+            steps.with_cues(self.ctx(tmp, "drama3"), text)
 
     def test_llm_failure_keeps_plain_text(self):
         text = "Вышла новая версия базы. " * 60

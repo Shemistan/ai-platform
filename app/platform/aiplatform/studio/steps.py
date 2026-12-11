@@ -43,6 +43,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from aiplatform.audio import jobs as audio_jobs
 from aiplatform.audio import voices
 from aiplatform.core import audit, disk, log, media, schema
 from aiplatform.core import settings as core_settings
@@ -280,15 +281,21 @@ def with_cues(ctx: StepContext, text: str) -> str:
         return text
     digest = hashlib.sha256(text.encode()).hexdigest()
     saved = read_meta(ctx.path(CUES_FILE))
-    if saved.get("text") != digest:
+    if saved.get("text") != digest or ctx.state.get("fresh"):  # «перезапустить шаг» — нужен новый вариант
         try:
             data = extract_json(llm(ctx, prompts.cues(text, limit)))
         except StudioError as exc:
             ctx.log(f"эмоции не расставлены ({exc}) — озвучка без них")
             return text
-        saved = {"text": digest, "cues": data.get("cues") if isinstance(data, dict) else []}
+        found = data.get("cues") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            ctx.log("эмоции не расставлены (ответ не того вида) — озвучка без них")
+            return text
+        saved = {"text": digest, "cues": found}
         ctx.write(CUES_FILE, json.dumps(saved, ensure_ascii=False, indent=2) + "\n")
     out = prompts.insert_cues(text, saved.get("cues"), limit)
+    if len(out) > audio_jobs.MAX_TEXT:
+        return text
     ctx.log(f"эмоций в озвучке: {out.count('[') - text.count('[')}")
     return out
 

@@ -189,3 +189,11 @@ def test_version_reports_bridge_api(capsys, monkeypatch, home):
     code, out = bridge(capsys, monkeypatch, "version")
     assert code == 0
     assert out == {"bridge_api": BRIDGE_API}
+
+
+def test_preview_keeps_latin_only_for_engine_that_reads_it(capsys, monkeypatch, home):
+    text = "[laughs] Вышел GitHub сегодня.\n"
+    _, out = bridge(capsys, monkeypatch, "preview", "--engine", "drama3", stdin=text)
+    assert out["script"] == text and out["issues"] == []
+    _, out = bridge(capsys, monkeypatch, "preview", "--engine", "higgs", stdin=text)
+    assert out["script"] == "Вышел Гитхаб сегодня.\n"

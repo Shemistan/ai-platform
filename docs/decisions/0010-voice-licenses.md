@@ -66,7 +66,9 @@ Generative AI Prohibited Use Policy (выдача себя за другого �
    `app/platform/aiplatform/audio/voices.py`: `silero` и `fish`. Шаг
    «Публикация» не отправляет выпуск, озвученный ими (CMP-018, тест
    `NcVoicePublishTest`), и предлагает переозвучить.
-2. Higgs остаётся движком по умолчанию: Creator Use Grant разрешает
+2. Движок по умолчанию — Drama 3 (с 2026-12-11), Higgs — запасной. Лицензия
+   Drama 3 разрешает монетизацию при доходе до $500 тыс. в год. У Higgs
+   Creator Use Grant разрешает
    монетизируемый контент на своих каналах. Условие гранта — упоминание
    Boson AI в подписи публикуемого выпуска. Пока его нет, это нарушение
    гранта; нужна отдельная задача на строку в хвосте подписи.
@@ -91,6 +93,9 @@ Generative AI Prohibited Use Policy (выдача себя за другого �
 - [ ] Лицензия Fish Audio S2 Pro: https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.
 - [ ] Higgs Creator Use Grant: подходит ли канал под «Digital Creator» и
       какой текст упоминания Boson AI ставить в подпись.
+- [ ] Drama 3, LICENSE разд. IV(a): «product or service that uses any portion» —
+      заметно указать «Built with Fish Audio». Относится ли это к видео с готовой
+      озвучкой, по тексту неясно.
 - [ ] После проверки — статус ADR «принято», при запрете Charon — смена
       голоса по умолчанию по п. 3.
 

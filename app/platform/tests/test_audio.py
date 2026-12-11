@@ -174,6 +174,8 @@ class AudioEngineFeaturesTest(AudioServerCase):
         _, split = self.json("POST", "/api/audio/split", {"text": "# Раз\n\nтекст\n\n# Два\n\nтекст\n"})
         self.assertEqual([a["title"] for a in split["articles"]], ["Раз", "Два"])
         self.assertEqual(self.json("POST", "/api/audio/preview", {})[0], 400)
+        for engine in ("drama3", []):
+            self.assertEqual(self.json("POST", "/api/audio/preview", {"text": "Раз\n", "engine": engine})[0], 200)
 
     def test_library_texts(self):
         _, library = self.json("GET", "/api/audio/library")

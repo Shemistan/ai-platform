@@ -152,6 +152,8 @@ def test_verify_reads_latin_the_same_way():
         ("Talk is cheap, don't panic.", "Talk is cheap, don't panic."),
         ("Код на C++ и k8s", "Код на си плюс плюс и кубернетес"),
         ("[laughs] Ха! [Serious] Итог.", "[laughs] Ха! [serious] Итог."),
+        ("Qwen3 и OAuth2.", "Qwen три и OAuth два."),
+        ("GPT4 на H100, v2", "GPT четыре на H сто, версия два"),
         ("см. [1] и [оговорка] тут", None),
     ],
 )
@@ -161,6 +163,11 @@ def test_latin_engine_keeps_english_and_cues(raw, spoken):
         assert "[" not in got  # прочие скобки — не теги
     else:
         assert got == spoken
+
+
+def test_short_block_with_cue_is_still_merged():
+    got = normalize("[amused] Спасибо всем.\n\nВот длинный абзац про релиз.", latin=True)
+    assert got.strip() == "[amused] Спасибо всем. Вот длинный абзац про релиз."
 
 
 def test_cues_never_reach_other_engines():

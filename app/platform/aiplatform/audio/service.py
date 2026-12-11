@@ -139,7 +139,8 @@ class AudioModule:
                 payload = req.json(MAX_BODY)
                 text = _text_field(payload)
                 engine = payload.get("engine")
-                args = ("--engine", engine) if engine in voices.ENGINES and voices.ENGINES[engine].cues else ()
+                known = voices.ENGINES.get(engine) if isinstance(engine, str) else None
+                args = ("--engine", known.id) if known and known.cues else ()
                 return req.send_json(self._bridge("preview", *args, stdin=text))
             case ("POST", ["split"]):
                 text = _text_field(req.json(MAX_FILE_BODY))
