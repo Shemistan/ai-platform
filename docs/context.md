@@ -207,7 +207,7 @@ render, index, news …, bot …, bridge). Проверки — `make check` (ru
 
 - `cli.py` команды · `bridge.py` JSON для платформы · `synth.py` движки, кэш блоков,
   сборка mp3, голоса-клоны `CLONE_VOICES` · `mlx_engines.py` + `mlx_worker.py` модели
-  mlx-audio (higgs, fish, moss, qwen3, chatterbox) в отдельном процессе ·
+  mlx-audio (higgs, fish, moss, qwen3, chatterbox, drama3) в отдельном процессе ·
   `models.py` пути к весам · `normalize.py`, `lexicon.py` текст → произношение ·
   `stress.py` ударения RUAccent · `script.py` блоки текста · `verify.py` проверка
   распознаванием (faster-whisper) · `fetch.py` скачивание статьи (trafilatura) ·

@@ -41,6 +41,7 @@ ENGINES = (
     ("moss", "MOSS-TTSD", "клон голоса на Apple Silicon, около 4 ГБ", False, (0, 1.0)),
     ("qwen3", "Qwen3-TTS", "клон голоса на Apple Silicon, около 4 ГБ", False, (0, 1.0)),
     ("chatterbox", "Chatterbox", "клон голоса на Apple Silicon, около 3 ГБ", False, (0, 1.0)),
+    ("drama3", "Fish Audio Drama 3", "клон голоса на Apple Silicon, около 24 ГБ", False, (0, 1.0)),
 )
 CLONES = {"M1": "m1", "Charon": "charon", "Shem": "shem", "Shem-v2": "shem-v2", "Shem-v3": "shem-v3"}
 VOICES = {
@@ -48,8 +49,8 @@ VOICES = {
     "supertonic": [f"{g}{n}" for g in "FM" for n in range(1, 6)],
 }
 DEFAULT_VOICES = {"silero": "eugene", "supertonic": "M1"}
-MLX = ("higgs", "fish", "moss", "qwen3", "chatterbox")
-MLX_SIZES = {"higgs": 6, "fish": 2, "moss": 4, "qwen3": 4, "chatterbox": 3}
+MLX = ("higgs", "fish", "moss", "qwen3", "chatterbox", "drama3")
+MLX_SIZES = {"higgs": 6, "fish": 2, "moss": 4, "qwen3": 4, "chatterbox": 3, "drama3": 24}
 MAIN_MODELS = (
     ("espeech", "ESpeech-TTS-1"),
     ("vocos", "Вокодер vocos для ESpeech"),

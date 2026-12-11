@@ -59,7 +59,7 @@ def requests(log):
 
 
 def test_engines_are_registered():
-    assert set(MLX_ENGINES) == {"higgs", "fish", "moss", "qwen3", "chatterbox"}
+    assert set(MLX_ENGINES) == {"higgs", "fish", "moss", "qwen3", "chatterbox", "drama3"}
     assert set(MLX_ENGINES) <= set(ENGINES) and set(MLX_ENGINES) <= set(CLONE_ENGINES)
     assert isinstance(make_synth(Settings(engine="moss")), MlxSynth)
     # Язык у каждой модели задаётся по-своему.
@@ -153,6 +153,29 @@ def test_worker_env_is_offline_and_points_to_models_dir(tmp_path, monkeypatch):
     command = mlx_engines.worker_command()
     assert command[:2] == ["uv", "run"] and mlx_engines.MLX_AUDIO in command
     assert command[-1].endswith("mlx_worker.py")
+
+
+def test_drama3_has_own_mlx_audio_and_pinned_revision(fake_worker, monkeypatch):
+    engine = MLX_ENGINES["drama3"]
+    old = mlx_engines.MLX_AUDIO
+    assert old not in engine.packages  # остальные движки остаются на своей версии
+    assert all(old in e.packages for e in MLX_ENGINES.values() if e is not engine)
+    # Без torch веса Higgs в bfloat16 не читаются: mlx-audio его сам не ставит.
+    assert mlx_engines.TORCH in MLX_ENGINES["higgs"].packages
+    seen = []
+    real = mlx_engines.subprocess.Popen
+    monkeypatch.setattr(
+        mlx_engines.subprocess, "Popen", lambda cmd, **kw: (seen.append(cmd), real(cmd, **kw))[1]
+    )
+    Worker(engine).close()
+    assert seen[0][-4:] == [
+        "--model", engine.repo, "--revision", mlx_engines.REVISIONS[engine.repo],
+    ]  # fmt: skip
+    monkeypatch.delenv("NARRATOR_MLX_WORKER")
+    command = mlx_engines.worker_command(MLX_ENGINES["higgs"].packages)
+    assert [command[i + 1] for i, arg in enumerate(command) if arg == "--with"] == [
+        old, mlx_engines.TORCH,
+    ]  # fmt: skip
 
 
 def test_worker_reports_failed_start(tmp_path, monkeypatch):

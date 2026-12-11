@@ -1,7 +1,7 @@
 ---
 тип: adr
 статус: предложено
-обновлено: 2026-10-17
+обновлено: 2026-12-11
 ---
 
 # 0010. Лицензии движков озвучки и голоса Charon для публикуемых выпусков
@@ -26,6 +26,7 @@
 | `moss` (MOSS-TTS v1.5 + Audio Tokenizer) | карточки обеих моделей | apache-2.0 | да |
 | `qwen3` (Qwen3-TTS 1.7B) | карточка модели | apache-2.0 | да |
 | `chatterbox` (multilingual v3) | карточка модели | mit (в звуке водяной знак) | да |
+| `drama3` (Fish Audio Drama 3) | `LICENSE` модели, прочитана 2026-12-11 | Fish Audio Community 1.0: коммерция бесплатна при доходе до $500 тыс. в год, выход принадлежит автору; живой голос — с согласием | да |
 | `supertonic` (Supertonic 3) | `supertonic3/LICENSE` | BigScience OpenRAIL-M: ограничения по применению, не по коммерции | да |
 
 Условия Creator Use Grant у Higgs (LICENSE, разд. II-A и IV(b)):

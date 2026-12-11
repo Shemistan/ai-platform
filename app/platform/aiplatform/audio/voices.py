@@ -66,13 +66,15 @@ ENGINES: dict[str, Engine] = {
         Engine("moss", "MOSS (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         Engine("qwen3", "Qwen3 TTS (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         Engine("chatterbox", "Chatterbox (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
+        # Fish Audio Community License: коммерция бесплатна при доходе до $500 тыс. в год (ADR 0010).
+        Engine("drama3", "Drama 3 (MLX)", "клон голоса на Apple Silicon, 26+ ГБ памяти", CLONES, "Charon"),
     )
 }
 DEFAULT_ENGINE = "higgs"  # голос по умолчанию у Higgs — Charon
 # Движок не задан явно — берётся первый с установленными весами в этом порядке:
 # higgs ставит `make models-mlx E=higgs`, espeech и silero — `make models`.
 FALLBACK_ORDER = ("higgs", "espeech", "silero")
-MLX_ENGINES = ("higgs", "fish", "moss", "qwen3", "chatterbox")  # веса ставит make models-mlx
+MLX_ENGINES = ("higgs", "fish", "moss", "qwen3", "chatterbox", "drama3")  # веса ставит make models-mlx
 
 
 def models_command(engine_id: str) -> str:

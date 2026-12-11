@@ -47,7 +47,8 @@ def setup_mlx(ids: list[str]) -> int:
         return fail(f"движки mlx: {known} или all; не знаю {', '.join(unknown)}")
     chosen = list(mlx_engines.MLX_ENGINES) if "all" in ids else ids
     try:
-        print(f"окружение воркера: mlx-audio {mlx_engines.check_environment()}")
+        for packages in dict.fromkeys(mlx_engines.MLX_ENGINES[i].packages for i in chosen):
+            print(f"окружение воркера: mlx-audio {mlx_engines.check_environment(packages)}")
         for engine_id in chosen:
             engine = mlx_engines.MLX_ENGINES[engine_id]
             print(f"== {engine.label}: {engine.repo}, около {engine.size_gb:g} ГБ", flush=True)
@@ -851,7 +852,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mlx",
         nargs="+",
         metavar="ДВИЖОК",
-        help="скачать модели для сравнения: higgs, fish, moss, qwen3, chatterbox или all",
+        help="скачать модели для сравнения: higgs, fish, moss, qwen3, chatterbox, drama3 или all",
     )
     s.set_defaults(func=cmd_setup)
 

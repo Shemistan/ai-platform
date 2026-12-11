@@ -13,7 +13,7 @@
   омографами. Около 37× быстрее реального времени на CPU. Лицензия CC BY-NC.
 - supertonic — Supertonic 3, голос M1, ударения акутами. Около 5× быстрее
   реального времени на CPU.
-- higgs, fish, moss, qwen3, chatterbox — большие модели на mlx-audio для
+- higgs, fish, moss, qwen3, chatterbox, drama3 — большие модели на mlx-audio для
   сравнения, только Mac на Apple Silicon; см. narrator.mlx_engines.
 """
 

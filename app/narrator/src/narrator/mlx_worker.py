@@ -27,6 +27,7 @@ def reply(channel, payload: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", help="репозиторий HuggingFace или папка модели")
+    parser.add_argument("--revision", help="коммит репозитория модели")
     parser.add_argument("--check", action="store_true", help="только проверить окружение")
     args = parser.parse_args()
 
@@ -49,7 +50,7 @@ def main() -> int:
         return 0
 
     try:
-        model = load_model(args.model)
+        model = load_model(args.model, **({"revision": args.revision} if args.revision else {}))
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         reply(channel, {"error": f"модель {args.model} не загрузилась: {e!r}"})

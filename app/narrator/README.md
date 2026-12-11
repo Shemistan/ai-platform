@@ -65,7 +65,7 @@ sh tools/import-old.sh <old-narrator-dir>   # каталог старого narr
 | `make subscribers`, `make bot` | подписчики бота; приём `/start` и `/stop` |
 | `./narrate bot forget <chat_id>` | удалить подписчика по его просьбе |
 | **Модели и голоса** | |
-| `make models-mlx E="qwen3 chatterbox"` | модели для сравнения на mlx-audio (~45 ГБ все) |
+| `make models-mlx E="qwen3 chatterbox"` | модели для сравнения на mlx-audio (~70 ГБ все) |
 | `make move-models` | перенести модели из `~/.cache` в папку моделей |
 | `make voice-charon` | образец голоса Charon из Gemini TTS (`GEMINI_API_KEY`) |
 | **Для платформы** | |
@@ -73,7 +73,7 @@ sh tools/import-old.sh <old-narrator-dir>   # каталог старого narr
 
 Движки: `espeech` (лучшее качество, видеокарта), `silero` (секунды на CPU,
 CC BY-NC), `supertonic` (быстро на CPU), для сравнения на Apple Silicon —
-`higgs`, `fish`, `moss`, `qwen3`, `chatterbox`. Голоса-клоны — `Charon`,
+`higgs`, `fish`, `moss`, `qwen3`, `chatterbox`, `drama3`. Голоса-клоны — `Charon`,
 `M1`, `Shem`, `Shem-v2`, `Shem-v3`. Shem — живой голос: образца нет в репозитории, он
 лежит в `<папка моделей>/voices/` вместе с согласием владельца —
 [`docs/voice-consent.md`](docs/voice-consent.md).
