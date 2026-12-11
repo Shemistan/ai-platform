@@ -411,7 +411,6 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 | `engines` | — | движки: голоса, параметры, почему не запустится |
 | `voices` | — | образцы голосов-клонов |
 | `models` | — | модели озвучки на диске |
-| `preview` | — | как прочитает модель текст со stdin |
 | `split` | — | статьи markdown-файла со stdin |
 | `library` | — | статьи библиотеки со статусами |
 | `article-new` | — | статья из JSON со stdin: title, text, url, summary |
@@ -422,6 +421,7 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 | `article` | `<id>` | карточка статьи: текст, отчёт проверки, аудио |
 | `article-save` | `<id>` | сохранить title, summary, script из JSON со stdin |
 | `review` | `<id>` | файлы обзора |
+| `preview` | `[--engine]` | как прочитает модель текст со stdin |
 | `fetch` | `<url>` | скачать статью в библиотеку |
 | `top` | `[--date]` `[--limit]` | события дня по важности |
 | `issue` | `[--date]` | выпуск дня и вердикт судьи |
