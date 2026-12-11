@@ -5,6 +5,8 @@
 docs/tts-guide.md готовил человек или агент; normalize() делает это сам, чтобы
 можно было вставить любой текст и послушать.
 
+Движку, который читает английские слова сам (Drama 3), латиница остаётся: latin=True.
+
 Порядок работы над строкой: разметка и ссылки → сокращения → словарь терминов
 (lexicon.TERMS) → числа словами, в падеже по соседним словам → оставшаяся
 латиница по словарю произношений CMUdict или по правилам чтения → символы.
@@ -473,9 +475,11 @@ _RE_ALNUM = re.compile(
 )
 
 
-def _terms(text: str) -> str:
+def _terms(text: str, latin: bool = False) -> str:
     def term(m: re.Match) -> str:
         key = re.sub(r"[ \u00a0]+", " ", m[0].lower()).replace("’", "'")
+        if latin and _PLAIN_TERM.fullmatch(key):
+            return m[0]  # «C++» и «k8s» словарь читает и тут: знаки и цифры модели не отдаём
         return _keep_case(m[0], TERMS[key]) if key in TERMS else m[0]
 
     text = _RE_TERMS.sub(term, text.replace("’", "'"))
@@ -542,17 +546,31 @@ _SYMBOLS = [
     (re.compile(r"\.{3,}"), "…"),
 ]
 _NOT_ALLOWED = re.compile(r"[^а-яёА-ЯЁ\s.,!?;:\-—–«»\"'…" + ACUTE + r"]")
+_NOT_ALLOWED_LATIN = re.compile(r"[^A-Za-zа-яёА-ЯЁ\s.,!?;:\-—–«»\"'…" + ACUTE + "\ue000-\ue0ff]")
+
+# Теги подачи: их понимают движки, читающие латиницу (Drama 3); для остальных тег убираем.
+# Тот же список у платформы — CUES в aiplatform/studio/prompts.py.
+CUES = (
+    "serious", "amused", "surprised", "excited", "sad",
+    "sarcastic", "sighs", "laughs", "whispering", "angry",
+)  # fmt: skip
+_RE_CUE = re.compile(rf"\[(?:{'|'.join(CUES)})\]", re.I)
+_PLAIN_TERM = re.compile(r"[a-z' ]+")
 
 
-def _tidy(text: str) -> str:
+def strip_cues(text: str) -> str:
+    return re.sub(r" {2,}", " ", _RE_CUE.sub(" ", text)).strip()
+
+
+def _tidy(text: str, latin: bool = False) -> str:
     """Убирает то, что осталось от вырезанных символов: лишние пробелы и запятые."""
-    text = _NOT_ALLOWED.sub(" ", text)
+    text = (_NOT_ALLOWED_LATIN if latin else _NOT_ALLOWED).sub(" ", text)
     text = re.sub(r"[ \t\u00a0]+", " ", text)
     text = re.sub(r"\s+([,.!?;:…])", r"\1", text)
     text = re.sub(r",(?:\s*,)+", ",", text)
     text = re.sub(r",\s*([.!?;:…])", r"\1", text)
     text = re.sub(r"([.!?…])\s*,", r"\1", text)
-    text = re.sub(r"(?<![а-яёА-ЯЁ])'|'(?![а-яёА-ЯЁ])", "", text)  # одиночный апостроф
+    text = re.sub(r"(?<![A-Za-zа-яёА-ЯЁ])'|'(?![A-Za-zа-яёА-ЯЁ])", "", text)  # одиночный апостроф
     text = re.sub(r"([!?…])\.", r"\1", text)
     text = re.sub(r"^[\s,;:.]+(?!\.)", "", text)
     return text.strip()
@@ -564,25 +582,37 @@ def _keep_case(source: str, spoken: str) -> str:
     return spoken[:1].upper() + spoken[1:] if proper else spoken
 
 
-def speakable(line: str) -> str:
-    """Одна строка текста → только то, что модель может прочитать."""
-    text = line
+def speakable(line: str, latin: bool = False) -> str:
+    """Одна строка текста → только то, что модель может прочитать.
+
+    latin — движок сам читает английские слова: они и теги подачи остаются как есть.
+    """
+    cues: list[str] = []
+
+    def hide(m: re.Match) -> str:  # тег прячем за один знак, чтобы правила его не разобрали
+        cues.append(m[0].lower())
+        return chr(0xE000 + len(cues) - 1)
+
+    text = line = _RE_CUE.sub(hide, line) if latin else strip_cues(line)
     for pattern, repl in _MARKDOWN:
         text = pattern.sub(repl, text)
     for pattern, repl in ABBREVIATIONS:
         text = re.sub(rf"(?<![{CYR}]){pattern}", repl, text, flags=re.I)
-    text = _terms(text)
+    text = _terms(text, latin)
     text = _numbers(text)
-    text = _latin(text)
+    if not latin:
+        text = _latin(text)
     for pattern, repl in _SYMBOLS:
         text = pattern.sub(repl, text)
-    text = _tidy(text)
+    text = _tidy(text, latin)
     if re.match(r"\W*\d", line):  # строка начиналась с числа — теперь со слова
         text = text[:1].upper() + text[1:]
+    for n, cue in enumerate(cues):
+        text = text.replace(chr(0xE000 + n), cue)
     return text
 
 
-def normalize(raw: str) -> str:
+def normalize(raw: str, latin: bool = False) -> str:
     """Любой текст → текст для озвучки в формате script.txt, строка в строку."""
     lines = normalize_marks(raw).splitlines()
     out: list[str] = []
@@ -590,12 +620,12 @@ def normalize(raw: str) -> str:
         stripped = line.strip()
         heading = re.match(r"#{1,6}\s+", stripped)
         if heading:
-            body = speakable(stripped[heading.end() :].rstrip("# "))
+            body = speakable(stripped[heading.end() :].rstrip("# "), latin)
             out.append(HEADING_PREFIX + body if body else "")
         elif re.fullmatch(r"[-*_=]{3,}", stripped):  # линия-разделитель
             out.append("")
         else:
-            out.append(speakable(stripped))
+            out.append(speakable(stripped, latin))
     return "\n".join(_merge_short(out)) + ("\n" if raw.endswith("\n") else "")
 
 

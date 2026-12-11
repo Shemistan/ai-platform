@@ -143,3 +143,33 @@ def test_verify_reads_latin_the_same_way():
     source = speakable("На Hacker News 400 комментариев про GitHub и API")
     score, missed = compare(source, "На Hacker News 400 комментариев про GitHub и API.")
     assert (score, missed) == (1.0, [])
+
+
+@pytest.mark.parametrize(
+    ("raw", "spoken"),
+    [
+        ("Вышел pgAdmin 5 для GitHub.", "Вышел pgAdmin пять для GitHub."),
+        ("Talk is cheap, don't panic.", "Talk is cheap, don't panic."),
+        ("Код на C++ и k8s", "Код на си плюс плюс и кубернетес"),
+        ("[laughs] Ха! [Serious] Итог.", "[laughs] Ха! [serious] Итог."),
+        ("см. [1] и [оговорка] тут", None),
+    ],
+)
+def test_latin_engine_keeps_english_and_cues(raw, spoken):
+    got = speakable(raw, latin=True)
+    if spoken is None:
+        assert "[" not in got  # прочие скобки — не теги
+    else:
+        assert got == spoken
+
+
+def test_cues_never_reach_other_engines():
+    assert normalize("[laughs] Ха! Вот это [serious] новость.") == "Ха! Вот это новость."
+
+
+def test_compare_reads_latin_source_like_heard():
+    score, missed = compare(
+        "[laughs] Вышел GitHub Actions сегодня.", "Вышел гитхаб экшенс сегодня."
+    )
+    assert "laughs" not in missed and score > 0.7
+    assert compare("Вышел GitHub сегодня.", "Вышел GitHub сегодня.")[0] == 1.0

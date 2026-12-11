@@ -48,6 +48,8 @@ class MlxEngine:
     kwargs: dict = field(default_factory=dict)
     extra_repos: tuple[str, ...] = ()
     packages: tuple[str, ...] = (MLX_AUDIO,)
+    # Читает английские слова и теги подачи ([laughs]) сама: нормализация их не трогает.
+    latin: bool = False
 
 
 MLX_ENGINES: dict[str, MlxEngine] = {
@@ -102,6 +104,7 @@ MLX_ENGINES: dict[str, MlxEngine] = {
             24,
             "35B MoE в 4 битах, коммерция при доходе до $500 тыс. в год",
             packages=(MLX_AUDIO_DRAMA3,),
+            latin=True,
         ),
     )
 }
@@ -120,6 +123,11 @@ REVISIONS: dict[str, str] = {
     "mlx-community/fish-audio-drama-3-4bit": "2b0c8028998533972e77359cce56b8bf1c5d6d4a",
     "mlx-community/S3TokenizerV2": "e0c9886f0e1c35ae85b1f27277416fb19fc72bec",
 }
+
+
+def reads_latin(engine_id: str | None) -> bool:
+    engine = MLX_ENGINES.get(engine_id or "")
+    return engine is not None and engine.latin
 
 
 def cache_dir() -> Path:

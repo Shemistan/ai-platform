@@ -93,7 +93,7 @@ narrator: `make news-collect news-agent news-judge`; «с вечера» — `WI
 4. `plan` (text) — LLM: `plan.json`, слайды и промпты картинок/роликов (`slides.py`).
 5. `images` (plan) — картинки слайдов: «Фото» или загрузка.
 6. `clips` (plan) — до 3 роликов: «Видео» или загрузка.
-7. `voice` (text) — озвучка: «Аудио» или свой mp3.
+7. `voice` (text) — озвучка: «Аудио» или свой mp3; для Drama 3 LLM ставит теги эмоций (`cues.json`, в `text.md` их нет).
 8. `render` (poster, plan, images, clips, voice) — ffmpeg `video.mp4` 16:9 (`render.py`, `motion.py`);
    движение только при появлении слайда, `slide_motion` выключает и его (PRD-031); слайд встаёт на
    свою фразу по паузам в озвучке — `timing.py` (BE-016).

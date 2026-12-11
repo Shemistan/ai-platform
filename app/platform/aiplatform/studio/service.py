@@ -1476,7 +1476,9 @@ class StudioModule:
         def work() -> None:
             try:
                 answer = complete(
-                    prompts.summary(text, project["title"], SUMMARY_WORDS),
+                    prompts.summary(
+                        text, project["title"], SUMMARY_WORDS, steps.latin_engine(project["settings"])
+                    ),
                     cmd=self.config.llm_cmd,
                     cancel=threading.Event(),
                 )

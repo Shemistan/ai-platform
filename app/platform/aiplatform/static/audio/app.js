@@ -80,7 +80,7 @@ const refreshPreview = debounce(async () => {
     return;
   }
   try {
-    const data = await api("POST", `${API}/preview`, { text });
+    const data = await api("POST", `${API}/preview`, { text, engine: $("engine").value });
     if (seq !== state.previewSeq) return;
     renderPreview(data);
   } catch {
@@ -629,7 +629,7 @@ async function init() {
   $("verify-field").hidden = !state.config.verify_available;
   $("verify").checked = saved.verify ?? true;
 
-  $("engine").addEventListener("change", () => (fillVoices(), remember()));
+  $("engine").addEventListener("change", () => (fillVoices(), remember(), refreshPreview()));
   for (const id of ["voice", "steps", "verify"]) $(id).addEventListener("change", remember);
   $("speed").addEventListener("input", () => ($("speed-out").textContent = $("speed").value));
   $("speed").addEventListener("change", remember);

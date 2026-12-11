@@ -17,6 +17,7 @@ class Engine:
     voices: tuple[str, ...]
     default_voice: str
     tunable: bool = False  # слушает --speed
+    cues: bool = False  # читает английские слова латиницей и теги подачи вроде [laughs]
     license_nc: bool = False  # некоммерческая лицензия весов: только черновики, не публикация (CMP-018)
 
     def public(self) -> dict:
@@ -67,7 +68,14 @@ ENGINES: dict[str, Engine] = {
         Engine("qwen3", "Qwen3 TTS (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         Engine("chatterbox", "Chatterbox (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         # Fish Audio Community License: коммерция бесплатна при доходе до $500 тыс. в год (ADR 0010).
-        Engine("drama3", "Drama 3 (MLX)", "лучшая интонация; клон голоса на Apple Silicon, 26+ ГБ памяти", CLONES, "Charon"),
+        Engine(
+            "drama3",
+            "Drama 3 (MLX)",
+            "лучшая интонация; клон голоса на Apple Silicon, 26+ ГБ памяти",
+            CLONES,
+            "Charon",
+            cues=True,
+        ),
     )
 }
 DEFAULT_ENGINE = "higgs"  # голос по умолчанию у Higgs — Charon

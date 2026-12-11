@@ -942,12 +942,13 @@ def parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("bridge").add_subparsers(dest="bridge_cmd", required=True)
     for name in (
-        "version", "engines", "voices", "models", "preview", "split", "library", "article-new",
+        "version", "engines", "voices", "models", "split", "library", "article-new",
         "sources", "failed", "reviews", "unsent",
     ):  # fmt: skip
         b.add_parser(name)
     for name in ("article", "article-save", "review"):
         b.add_parser(name).add_argument("id")
+    b.add_parser("preview").add_argument("--engine")
     b.add_parser("fetch").add_argument("url")
     top = b.add_parser("top")
     top.add_argument("--date")
