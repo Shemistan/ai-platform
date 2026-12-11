@@ -53,7 +53,7 @@ ENGINES: dict[str, Engine] = {
             "M1",
             True,
         ),
-        Engine("higgs", "Higgs (MLX)", "клон голоса на Apple Silicon; движок дайджеста", CLONES, "Charon"),
+        Engine("higgs", "Higgs (MLX)", "клон голоса на Apple Silicon; запасной после Drama 3", CLONES, "Charon"),
         # fish-audio-research: бесплатно только некоммерческое использование (карточка модели, ADR 0010).
         Engine(
             "fish",
@@ -67,13 +67,13 @@ ENGINES: dict[str, Engine] = {
         Engine("qwen3", "Qwen3 TTS (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         Engine("chatterbox", "Chatterbox (MLX)", "клон голоса на Apple Silicon", CLONES, "Charon"),
         # Fish Audio Community License: коммерция бесплатна при доходе до $500 тыс. в год (ADR 0010).
-        Engine("drama3", "Drama 3 (MLX)", "клон голоса на Apple Silicon, 26+ ГБ памяти", CLONES, "Charon"),
+        Engine("drama3", "Drama 3 (MLX)", "лучшая интонация; клон голоса на Apple Silicon, 26+ ГБ памяти", CLONES, "Charon"),
     )
 }
 DEFAULT_ENGINE = "higgs"  # голос по умолчанию у Higgs — Charon
 # Движок не задан явно — берётся первый с установленными весами в этом порядке:
-# higgs ставит `make models-mlx E=higgs`, espeech и silero — `make models`.
-FALLBACK_ORDER = ("higgs", "espeech", "silero")
+# drama3 и higgs ставит `make models-mlx E=…`, espeech и silero — `make models`.
+FALLBACK_ORDER = ("drama3", "higgs", "espeech", "silero")
 MLX_ENGINES = ("higgs", "fish", "moss", "qwen3", "chatterbox", "drama3")  # веса ставит make models-mlx
 
 

@@ -282,6 +282,10 @@ class DefaultEngineTest(AudioServerCase):
         module = self.given(live_engines({"higgs", "espeech", "silero"}))
         self.assertEqual(module.config.default_engine, "higgs")
 
+    def test_drama3_goes_before_higgs(self):
+        module = self.given(live_engines({"drama3", "higgs", "espeech"}))
+        self.assertEqual(module.config.default_engine, "drama3")
+
     def test_no_weights_banner_names_command(self):
         module = self.given(live_engines(set(), models_dir_exists=False))
         self.assertEqual(module.config.default_engine, "higgs")
