@@ -135,7 +135,7 @@ make run
 (`PHOTOGEN_HOME`, `VIDEOGEN_HOME`), качает веса в `AIP_MODELS_DIR` и
 дописывает в `local.mk` строки `AIP_MODELS_DIR`, `AIP_PHOTO_*`,
 `AIP_VIDEO_*`, `AIP_AVATAR_*`, `AIP_MONTAGE_*`, не трогая остальные. Повтор докачивает недостающее. Для
-FLUX.2 сам докладывает `mlx.metallib` к Flux2CLI и ставит энкодер Klein.
+FLUX.2 сам докладывает `mlx.metallib` к Flux2CLI, ставит энкодер Klein и её сжатую копию (без неё — GPU Timeout).
 Нет внешнего диска — `make models M=z-image-turbo AIP_MODELS_DIR=~/local_models`;
 перенести скачанное на другой диск — `make move-models TO=~/local_models`.
 
@@ -149,7 +149,7 @@ FLUX.2 сам докладывает `mlx.metallib` к Flux2CLI и ставит 
 | `krea-2` | фото | ~15 ГБ | без токена |
 | `qwen-image-2512` | фото | ~26 ГБ | без токена |
 | `ideogram-4` | фото | требует замера (q4 mflux — обычно 10–25 ГБ) | нужен `HF_TOKEN` |
-| `flux2-klein-9b` | фото | ~18 ГБ + ~5 ГБ текстовый энкодер Qwen3-8B (ставится вместе с моделью) | Flux2CLI, нужен `HF_TOKEN` |
+| `flux2-klein-9b` | фото | ~18 ГБ + ~9 ГБ сжатая копия + ~5 ГБ текстовый энкодер Qwen3-8B (ставятся вместе с моделью) | Flux2CLI, нужен `HF_TOKEN` |
 | `flux2-dev` | фото | требует замера (оценка ~65 ГБ: Flux2CLI хранит bf16-веса 32B) | Flux2CLI, нужен `HF_TOKEN` |
 | `ltx-2.3-q4` | видео | ~19 ГБ + 7,5 ГБ энкодер Gemma 3 12B | без токена; живое фото |
 | `ltx-2.5-q4` | видео | ~27 ГБ (энкодер внутри) | модель видео по умолчанию, нужен `HF_TOKEN` |

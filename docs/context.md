@@ -255,7 +255,7 @@ FLUX.2 Klein-9B/Dev. Видео: LTX-2.5 Q4 (по умолчанию), LTX-2.3 Q
 Расшифровка (монтаж, моушн, вкладка «Расшифровка»): Whisper Large V3 Turbo (по умолчанию), Whisper Large V3, Qwen3-ASR 1.7B +
 ForcedAligner — mlx-audio в `~/.local/share/montage`, веса в `<AIP_MODELS_DIR>/asr/`; моушн — HyperFrames
 (Node 22+, `make models M=hyperframes`). Ставит `app/platform/tools/setup-model.sh` (`make models M=`).
-Известная беда: Flux2CLI без `mlx.metallib` — `docs/грабли.md` №1.
+Известные беды Flux2CLI: нет `mlx.metallib` — `docs/грабли.md` №1; GPU Timeout без сжатой копии Klein (`mlx-prequantized/`) — №5.
 ffmpeg — только `ffmpeg-full` (keg-only, в PATH или `AIP_FFMPEG`): формула `ffmpeg`
 без freetype, а постер и слайды рисуются `drawtext`. Нет фильтра — баннер (`media.has_filter`).
 

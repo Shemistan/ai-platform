@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from aiplatform.photo import flux2, mflux, models, params
+from aiplatform.photo import flux2, jobs, mflux, models, params
 
 AVAILABLE = models.resolve(models_dir=Path("/models"), fake=True)
 BY_ID = {m.id: m for m in AVAILABLE}
@@ -164,6 +164,13 @@ class Flux2ProgressTest(unittest.TestCase):
         high = parser.snapshot()["percent"]
         parser.feed("Loading text encoder...")
         self.assertEqual(parser.snapshot()["percent"], high)
+
+
+class GpuTimeoutTextTest(unittest.TestCase):
+    def test_gpu_timeout_is_explained_even_if_not_last_line(self):
+        log = [f"libc++abi: [METAL] failed (00000002:{jobs.GPU_TIMEOUT})", "Qwen3 download complete: /models"]
+        self.assertEqual(jobs._error_text("Процесс завершён сигналом 6.", log), jobs.GPU_TIMEOUT_HINT)
+        self.assertIn("Qwen3 download", jobs._error_text("Процесс завершён сигналом 6.", log[1:]))
 
 
 if __name__ == "__main__":

@@ -267,7 +267,9 @@ class Flux2ExtrasTest(unittest.TestCase):
             photo_home = root / "photogen"
             flux_bin = photo_home / "flux2cli-v3.1.0" / "Flux2CLI"
             flux_bin.parent.mkdir(parents=True)
-            flux_bin.write_text("#!/bin/sh\n")
+            exports = root / "export-calls"
+            # Первый экспорт падает, как настоящий на GPU Timeout, — скрипт обязан повторить.
+            flux_bin.write_text(f'#!/bin/sh\necho "$*" >> "{exports}"\n[ "$(wc -l < "{exports}")" -gt 1 ]\n')
             flux_bin.chmod(0o755)
             # mflux «стоит»: его hf пишет, с чем его позвали, и кладёт веса как настоящий.
             mflux_bin = photo_home / "mflux-0.22.0" / "bin"
@@ -297,6 +299,8 @@ class Flux2ExtrasTest(unittest.TestCase):
             expected = [str(hf_home), "download", repo, "--local-dir", str(models_dir / "models" / repo)]
             self.assertEqual(calls.read_text().split(), expected)
             self.assertIn(f'AIP_PHOTO_FLUX2_CMD="{flux_bin}"', (root / "local.mk").read_text())
+            export = f"export-quantized --flux-model klein-9b --transformer-quant qint8 --models-dir {flux_dir}"
+            self.assertEqual(exports.read_text().splitlines(), [export, export])
 
             # Второй прогон: всё на месте — ни копирования, ни скачивания.
             proc = run("flux2-klein-9b", cwd=root, env={**env, "MLX_METALLIB": str(root / "нет-файла")})

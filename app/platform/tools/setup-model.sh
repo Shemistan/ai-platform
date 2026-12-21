@@ -217,6 +217,25 @@ preload_encoder() {
     fail "энкодер $repo не скачался (нужна сеть к Hugging Face)"
 }
 
+# Klein с диска — bf16: Flux2CLI сжимает её до qint8 при каждой генерации, и на чипах Pro
+# macOS через раз убивает этот проход («GPU Timeout»). Сжимаем один раз при установке, дальше
+# Flux2CLI берёт готовую копию сам. Экспорт падает так же, поэтому с повторами; годную копию
+# Flux2CLI не пересобирает.
+prequantize() {
+  variant="$1" quant="$2" dir="$3" encoder="$4"
+  [ "$encoder" != "-" ] || return 0  # только Klein: Dev не проверена
+  echo "→ готовлю сжатую копию FLUX.2 ($variant, $quant, ~9 ГБ)"
+  try=1
+  while [ "$try" -le 5 ]; do
+    if "$FLUX2_BIN" export-quantized --flux-model "$variant" --transformer-quant "$quant" --models-dir "$dir"; then
+      return 0
+    fi
+    echo "  попытка $try не удалась" >&2
+    try=$((try + 1))
+  done
+  echo "⚠ сжатая копия $variant не создана: генерация может падать с GPU Timeout. Закрой тяжёлые программы и повтори установку." >&2
+}
+
 install_photo() {
   # shellcheck disable=SC2046
   set -- $(echo "$PHOTO_CATALOG" | grep "^$1 ")
@@ -228,6 +247,7 @@ install_photo() {
       install_flux2
       ensure_metallib
       preload_encoder "$encoder"
+      prequantize "$source" "$quant" "$dir" "$encoder"
     else
       install_mflux
     fi
@@ -264,6 +284,7 @@ $(token_help "$page" "$id")"
 $(token_help "$page" "$id")"
     }
     preload_encoder "$encoder"
+    prequantize "$source" "$quant" "$dir" "$encoder"
   fi
   touch "$marker"
   echo "✓ $id установлена"
