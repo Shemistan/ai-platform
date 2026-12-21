@@ -373,9 +373,13 @@ class JobManager:
 
 
 def _error_text(reason: str, log: list[str]) -> str:
-    """Причина + последняя значимая строка вывода процесса."""
+    """Причина + строка «Error: …» процесса, а без неё — последняя значимая строка вывода."""
     if any(GPU_TIMEOUT in line for line in log):
         return GPU_TIMEOUT_HINT
+    # stdout Flux2CLI буферизован: его строки приходят после ошибки, последняя — не причина.
+    error = next((line.strip() for line in reversed(log) if line.strip().startswith("Error: ")), None)
+    if error:
+        return f"{reason} {error}"
     for line in reversed(log):
         text = line.strip()
         if text and not text.startswith("["):

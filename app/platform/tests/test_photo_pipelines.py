@@ -166,11 +166,15 @@ class Flux2ProgressTest(unittest.TestCase):
         self.assertEqual(parser.snapshot()["percent"], high)
 
 
-class GpuTimeoutTextTest(unittest.TestCase):
+class ErrorTextTest(unittest.TestCase):
     def test_gpu_timeout_is_explained_even_if_not_last_line(self):
         log = [f"libc++abi: [METAL] failed (00000002:{jobs.GPU_TIMEOUT})", "Qwen3 download complete: /models"]
         self.assertEqual(jobs._error_text("Процесс завершён сигналом 6.", log), jobs.GPU_TIMEOUT_HINT)
         self.assertIn("Qwen3 download", jobs._error_text("Процесс завершён сигналом 6.", log[1:]))
+
+    def test_error_line_wins_over_later_output(self):
+        log = ["Error: Invalid configuration: strength 0.1", "Qwen3 download complete: /models"]
+        self.assertEqual(jobs._error_text("Код 1.", log), "Код 1. Error: Invalid configuration: strength 0.1")
 
 
 if __name__ == "__main__":
