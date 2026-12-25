@@ -37,9 +37,29 @@ RECIPES = {
     },
 }
 RANK = 16
-EPOCHS = 50  # 24 картинки × 50 = 1200 шагов
-MAX_RESOLUTION = 768  # личность персонажа держится и так, а шаг вдвое дешевле 1024
-SAVE_EVERY = 200
+TARGET_STEPS = 800  # для персонажа на 20–25 картинках хватает; ~3,5 ч на M4 Pro 48 ГБ
+MAX_RESOLUTION = 512  # личность персонажа держится и так, а шаг вдвое дешевле 768 (~15 с против ~33 с)
+CHECKPOINTS = 4  # промежуточные чекпоинты и картинки предпросмотра; последний — на последнем шаге
+
+# Обход бага MLX 0.32.5: nn.gelu_approx скомпилирована shapeless и после вызова на тексте
+# (1, N, dim) отдаёт ту же форму для вектора времени (1, 1, dim) — обучение Krea 2 падает
+# на broadcast_shapes. Генерацию не задевает (mflux компилирует шаг целиком). В процессе
+# обучения подменяем функцию её же телом без компиляции, затем запускаем mflux-train.
+TRAIN_LAUNCHER = """
+import math, sys
+import mlx.core as mx
+import mlx.nn as nn
+import mlx.nn.layers.activations as act
+def gelu_approx(x):
+    t = mx.clip(x, -10, 10)
+    u = 1 + mx.tanh(math.sqrt(2 / math.pi) * (t + 0.044715 * t**3))
+    v = mx.stop_gradient(u)
+    return 0.5 * x * v + 0.5 * t * (u - v)
+nn.gelu_approx = act.gelu_approx = gelu_approx
+from mflux.models.common.cli.train import main
+sys.argv = ["mflux-train", *sys.argv[1:]]
+main()
+"""
 
 
 class TrainError(RuntimeError):
@@ -91,12 +111,21 @@ def prepare_dataset(lora: loras.Lora, dataset: Path, source: Path | None) -> int
     return pairs
 
 
-def train_config(lora: loras.Lora, *, weights: Path, dataset: Path, run_dir: Path) -> dict:
+def schedule(pairs: int) -> tuple[int, int]:
+    """Эпохи и шаг сохранения: около TARGET_STEPS шагов, последний чекпоинт — ровно на последнем."""
+    epochs = max(1, round(TARGET_STEPS / pairs))
+    total = epochs * pairs
+    every = next(n for n in range(max(1, total // CHECKPOINTS), total + 1) if total % n == 0)
+    return epochs, every
+
+
+def train_config(lora: loras.Lora, *, weights: Path, dataset: Path, run_dir: Path, pairs: int) -> dict:
     model_id = lora.models[0]
     recipe = RECIPES.get(model_id)
     if recipe is None:
         raise TrainError(f"Обучение LoRA для {model_id} не настроено (RECIPES в lora_train.py).")
     block_range = {"start": 0, "end": recipe["blocks"]}
+    epochs, every = schedule(pairs)
     return {
         "model": recipe["model"],
         "model_path": str(weights),
@@ -107,14 +136,14 @@ def train_config(lora: loras.Lora, *, weights: Path, dataset: Path, run_dir: Pat
         "quantize": None,  # веса уже сжаты: QLoRA поверх них
         "max_resolution": MAX_RESOLUTION,
         "low_ram": False,
-        "training_loop": {"num_epochs": EPOCHS, "batch_size": 1, "timestep_type": "sigmoid"},
+        "training_loop": {"num_epochs": epochs, "batch_size": 1, "timestep_type": "sigmoid"},
         "optimizer": {"name": "AdamW", "learning_rate": 1e-4},
-        "checkpoint": {"save_frequency": SAVE_EVERY, "output_path": str(run_dir)},
+        "checkpoint": {"save_frequency": every, "output_path": str(run_dir)},
         "monitoring": {
             "preview_width": MAX_RESOLUTION,
             "preview_height": MAX_RESOLUTION,
-            "plot_frequency": SAVE_EVERY,
-            "generate_image_frequency": SAVE_EVERY,
+            "plot_frequency": every,
+            "generate_image_frequency": every,
         },
         "lora_layers": {
             "targets": [
@@ -157,16 +186,20 @@ def main(argv: list[str] | None = None) -> int:
     weights = models.weights_dir(model, root)
     if not models.marker(model, root).is_file():
         raise TrainError(f"Модель {model.label} не установлена: make models M={model.id}.")
-    train_cmd = cfg.mflux_cmd("mflux-train")
-    if not shutil.which(train_cmd[0]):
-        raise TrainError(f"Нет {train_cmd[0]}: make models M={model.id} ставит mflux вместе с ним.")
+    script = Path(cfg.mflux_cmd("mflux-train")[0])
+    python = script.parent / "python"
+    if not script.is_file() or not python.is_file():
+        raise TrainError(f"Нет {script}: make models M={model.id} ставит mflux вместе с ним.")
+    train_cmd = [str(python), "-I", "-c", TRAIN_LAUNCHER]
 
     dataset = root / loras.DIR / "datasets" / lora.id
     pairs = prepare_dataset(lora, dataset, args.source)
     run_dir = root / loras.DIR / "runs" / f"{lora.id}-{time.strftime('%Y%m%d-%H%M%S')}"
     run_dir.mkdir(parents=True)
     config_path = run_dir / "train.json"
-    config_path.write_text(json.dumps(train_config(lora, weights=weights, dataset=dataset, run_dir=run_dir), indent=2))
+    config_path.write_text(
+        json.dumps(train_config(lora, weights=weights, dataset=dataset, run_dir=run_dir, pairs=pairs), indent=2)
+    )
     print(f"набор: {dataset}, картинок: {pairs}; прогон: {run_dir}")
     if args.dry_run:
         return subprocess.call([*train_cmd, "--config", str(config_path), "--dry-run"])
@@ -175,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ, HF_HOME=str(cache / "hf"), MFLUX_CACHE_DIR=str(cache / "mflux"))
     code = subprocess.call([*train_cmd, "--config", str(config_path)], env=env)
     if code != 0:
-        resume = f"{train_cmd[0]} --resume <чекпоинт.zip>"
+        resume = f"{script} --resume <чекпоинт.zip>"
         print(f"mflux-train завершился с кодом {code}; продолжить: {resume}", file=sys.stderr)
         return code
     target = latest_adapter(run_dir, root / loras.DIR / lora.file)

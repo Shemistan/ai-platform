@@ -67,13 +67,25 @@ class DatasetTest(unittest.TestCase):
 
 class ConfigTest(unittest.TestCase):
     def test_krea2_recipe(self):
-        cfg = lora_train.train_config(GOPHER, weights=Path("/w"), dataset=Path("/d"), run_dir=Path("/r"))
+        cfg = lora_train.train_config(GOPHER, weights=Path("/w"), dataset=Path("/d"), run_dir=Path("/r"), pairs=24)
         self.assertEqual((cfg["model"], cfg["model_path"], cfg["data"]), ("krea-2", "/w", "/d"))
         self.assertIsNone(cfg["quantize"])
         self.assertEqual(cfg["checkpoint"]["output_path"], "/r")
         targets = cfg["lora_layers"]["targets"]
         self.assertIn("blocks.{block}.attn.wq", [t["module_path"] for t in targets])
         self.assertTrue(all(t["blocks"] == {"start": 0, "end": 28} for t in targets))
+        self.assertEqual((cfg["training_loop"]["num_epochs"], cfg["checkpoint"]["save_frequency"]), (33, 198))
+
+    def test_schedule_ends_on_checkpoint(self):
+        for pairs in (10, 13, 24, 25, 31):
+            epochs, every = lora_train.schedule(pairs)
+            self.assertEqual(epochs * pairs % every, 0, pairs)
+            self.assertLessEqual(abs(epochs * pairs - lora_train.TARGET_STEPS), pairs)
+
+    def test_launcher_patches_gelu_before_mflux(self):
+        src = lora_train.TRAIN_LAUNCHER
+        self.assertLess(src.index("nn.gelu_approx ="), src.index("from mflux"))
+        compile(src, "launcher", "exec")
 
 
 class AdapterTest(unittest.TestCase):
