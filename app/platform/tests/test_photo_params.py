@@ -92,6 +92,13 @@ class EditModesTest(unittest.TestCase):
         spec = build(mode="inpaint", source=SRC, mask=MASK, model="flux2-klein-9b", strength=0.7)
         self.assertEqual((spec.mask, spec.strength, spec.width, spec.height), (MASK, 0.7, 1024, 768))
         self.assertEqual(build(mode="inpaint", source=SRC, mask=MASK).strength, 1.0)
+
+    def test_inpaint_strength_must_leave_at_least_one_step(self):
+        klein = {"mode": "inpaint", "source": SRC, "mask": MASK, "model": "flux2-klein-9b"}
+        with self.assertRaisesRegex(params.ValidationError, "подними силу до 0.15"):
+            build(**klein, steps=8, strength=0.1)
+        self.assertEqual(build(**klein, steps=8, strength=0.15).strength, 0.15)
+        self.assertEqual(build(**klein, steps=10, strength=0.1).strength, 0.1)
         with self.assertRaisesRegex(params.ValidationError, "Выдели область"):
             build(mode="inpaint", source=SRC)
         with self.assertRaisesRegex(params.ValidationError, "не совпадает"):
@@ -110,10 +117,10 @@ class EditModesTest(unittest.TestCase):
 
 
 class CatalogTest(unittest.TestCase):
-    def test_six_models_in_the_order_of_the_brief(self):
+    def test_seven_models_in_the_order_of_the_brief(self):
         self.assertEqual(
             [m.label for m in models.CATALOG],
-            ["FLUX.2 [dev]", "Qwen-Image-2512", "FLUX.2 Klein 9B", "Z-Image Turbo", "Krea 2", "Ideogram 4"],
+            ["FLUX.2 [dev]", "Qwen-Image-2512", "FLUX.2 Klein 9B", "FLUX 3 Klein", "Z-Image Turbo", "Krea 2", "Ideogram 4"],
         )
         for mode in models.MODES:
             self.assertTrue(any(mode in m.modes for m in models.CATALOG), mode)

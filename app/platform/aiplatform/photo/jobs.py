@@ -25,6 +25,11 @@ from aiplatform.photo.params import MAX_SEED, GenerationSpec, ValidationError
 from aiplatform.photo.upscale import UpscaleSpec
 
 ACTIVE = ("queued", "running")
+GPU_TIMEOUT = "kIOGPUCommandBufferCallbackErrorTimeout"
+GPU_TIMEOUT_HINT = (
+    "macOS прервала расчёт: GPU не ответил вовремя (GPU Timeout). Закрой тяжёлые программы и повтори. "
+    "Если это FLUX.2 Klein — выполни make models M=flux2-klein-9b: он подготовит сжатую копию модели."
+)
 INSTALL_HINT = "Поставь модели фото: make models M=z-image-turbo в app/platform (README, «Установка моделей»)."
 LOG_TAIL = 200
 OUTPUT = "output.png"
@@ -368,7 +373,13 @@ class JobManager:
 
 
 def _error_text(reason: str, log: list[str]) -> str:
-    """Причина + последняя значимая строка вывода процесса."""
+    """Причина + строка «Error: …» процесса, а без неё — последняя значимая строка вывода."""
+    if any(GPU_TIMEOUT in line for line in log):
+        return GPU_TIMEOUT_HINT
+    # stdout Flux2CLI буферизован: его строки приходят после ошибки, последняя — не причина.
+    error = next((line.strip() for line in reversed(log) if line.strip().startswith("Error: ")), None)
+    if error:
+        return f"{reason} {error}"
     for line in reversed(log):
         text = line.strip()
         if text and not text.startswith("["):

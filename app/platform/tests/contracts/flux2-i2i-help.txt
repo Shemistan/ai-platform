@@ -1,4 +1,4 @@
-# flux2-i2i: --help; снято 2026-10-17 (make contracts)
+# flux2-i2i: --help; снято 2026-12-25 (make contracts)
 OVERVIEW: Transform an image using a text prompt (image-to-image)
 
 USAGE: flux2 i2i [<options>] <prompt> --images <images> ...
@@ -25,6 +25,31 @@ OPTIONS:
                           megapixels (1 MP = 1024×1024; default 1.0). Raise for
                           higher-fidelity conditioning at the cost of memory;
                           e.g. 4.0 ≈ 2048².
+  --prepared              Format the reference image and apply the megapixel
+                          budget before generating, compositing the result back
+                          into the original (see docs/ImagePreparation.md)
+  --favour <favour>       Prepared: bias crop/pad toward original aspect,
+                          horizontal, or vertical (original, horizontal,
+                          vertical)
+  --method <method>       Prepared: fit the reference to the model's step size
+                          by cropping or padding (crop, pad)
+  --prep-scale <prep-scale>
+                          Prepared: fine-tune how aggressively the image is
+                          scaled before crop/pad (0.1-1.0)
+  --megapixels <megapixels>
+                          Prepared: total pixel budget for generation, in
+                          megapixels (0.25-4.0, default 1.0)
+  --live-area <live-area> Prepared: Live Area barn-door rect as normalized
+                          x,y,width,height (e.g. 0.1,0.1,0.8,0.8) — what the
+                          model sees and where the result pastes back
+  --process-area <process-area>
+                          Prepared: sub-rect actually regenerated, normalized
+                          x,y,width,height AGAINST THE FULL ORIGINAL IMAGE
+                          (same coordinate space as --live-area, not relative
+                          to it) — must overlap --live-area; advanced, defaults
+                          to the whole Live Area
+  --no-composite          Prepared: skip pasting the generated result back into
+                          the original — output the generated canvas as-is
   --upsample-prompt       Enhance prompt with visual details using Mistral
                           before encoding
   --checkpoint <checkpoint>

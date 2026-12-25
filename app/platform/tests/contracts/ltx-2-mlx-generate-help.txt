@@ -1,4 +1,4 @@
-# ltx-2-mlx-generate: --help через tools/stub_mlx_help.py: mlx без GPU не импортируется; снято 2026-10-17 (make contracts)
+# ltx-2-mlx-generate: --help; снято 2026-12-25 (make contracts)
 usage: ltx-2-mlx generate [-h] --prompt PROMPT --output OUTPUT [--model MODEL]
                           [--gemma GEMMA] [--seed SEED] [--quiet]
                           [--stepwise-image-output-dir STEPWISE_IMAGE_OUTPUT_DIR]
@@ -15,17 +15,21 @@ usage: ltx-2-mlx generate [-h] --prompt PROMPT --output OUTPUT [--model MODEL]
                           [--auto-duration MIN:MAX] [--image ARG [ARG ...]]
                           [--segment ARG [ARG ...]]
                           [--relay-epsilon RELAY_EPSILON]
-                          [--relay-strength RELAY_STRENGTH] [--steps STEPS]
-                          [--two-stage] [--two-stages-hq] [--distilled]
-                          [--one-stage] [--dfr]
-                          [--detailing-lora PATH_OR_REPO]
+                          [--relay-strength RELAY_STRENGTH]
+                          [--relay-audio-strength RELAY_AUDIO_STRENGTH]
+                          [--relay-audio-epsilon RELAY_AUDIO_EPSILON]
+                          [--steps STEPS] [--two-stage] [--refine-audio]
+                          [--two-stages-hq] [--distilled] [--one-stage]
+                          [--dfr] [--detailing-lora PATH_OR_REPO]
                           [--spatial-upscalings {1,2}]
                           [--temporal-upscalings {0,1,2}]
                           [--temporal-upsampler-path PATH]
                           [--stage1-steps STAGE1_STEPS]
                           [--stage2-steps STAGE2_STEPS]
                           [--cfg-scale CFG_SCALE]
-                          [--negative-prompt NEGATIVE_PROMPT]
+                          [--negative-prompt NEGATIVE_PROMPT] [--nag]
+                          [--nag-scale NAG_SCALE] [--nag-alpha NAG_ALPHA]
+                          [--nag-tau NAG_TAU] [--nag-video-only]
                           [--stg-scale STG_SCALE]
                           [--dev-transformer DEV_TRANSFORMER]
                           [--distilled-lora DISTILLED_LORA]
@@ -102,13 +106,14 @@ options:
                         transformer peak Metal ~75% (e.g. q8 ~10-12 GB -> ~2.8
                         GB). Targets 16 GB Macs (q8) and 32 GB Macs (bf16).
                         Supported on every generate mode (incl. --distilled
-                        and --dfr), a2v, keyframe, ic-lora, hdr-ic-lora,
-                        lipdub, retake, and extend. Compatible with generate's
-                        --lora flag via per-block BlockLoraSource bind-time
-                        fusion. Two-stage at LoRA strength 1.0 swaps to the
-                        pre-fused transformer-distilled.safetensors at the
-                        stage 1->2 transition; custom strengths trigger bind-
-                        time LoRA fusion (slower but supports any strength).
+                        and --dfr), a2v, ic-lora, hdr-ic-lora, lipdub, retake,
+                        and extend. Compatible with generate's --lora flag via
+                        per-block BlockLoraSource (fused at bind, or unfused
+                        on packs below 8 bits). Two-stage at LoRA strength 1.0
+                        swaps to the pre-fused transformer-
+                        distilled.safetensors at the stage 1->2 transition;
+                        custom strengths trigger bind-time LoRA fusion (slower
+                        but supports any strength).
   --num-generated-keyframes N
                         Number of extra generated keyframes to place at evenly
                         spaced interior frame positions (default: 0, off).
@@ -143,18 +148,26 @@ options:
                         warning) if --frames is also given.
   --image ARG [ARG ...], -i ARG [ARG ...]
                         Reference image for I2V. Form: PATH [FRAME_IDX
-                        STRENGTH [CRF]]. PATH alone defaults to FRAME_IDX=0
-                        STRENGTH=1.0 (legacy single-image I2V). Repeatable to
-                        anchor multiple frames (e.g. --image foo.jpg 0 1.0
-                        --image foo.jpg 96 1.0 to anchor both ends and
-                        preserve identity). FRAME_IDX is the pixel frame index
-                        (0-based); 0 replaces the first latent frame directly,
-                        others guide via VideoConditionByKeyframeIndex.
-                        FRAME_IDX may be 'last' or negative (counted from the
-                        end), so an end anchor follows the frame count --auto-
-                        duration picks. CRF (0 = no re-compression) defaults
-                        to the model's: 33 before LTX-2.4, 18 from 2.4.
-                        Mirrors upstream LTX_2_3 --image.
+                        STRENGTH [BINDING] [CRF]]. PATH alone defaults to
+                        FRAME_IDX=0 STRENGTH=1.0 (legacy single-image I2V).
+                        Repeatable to anchor multiple frames (e.g. --image
+                        foo.jpg 0 1.0 --image foo.jpg 96 1.0 to anchor both
+                        ends and preserve identity). FRAME_IDX is the pixel
+                        frame index (0-based). A guide may sit outside the
+                        clip, as upstream: a negative index is that many
+                        frames before frame 0 (-1 for a look still just before
+                        the shot), an index >= the frame count is after the
+                        last frame. BINDING is auto (default when omitted:
+                        FRAME_IDX 0 replaces the first latent, later frames
+                        guide), replace (pins the still on a causal latent
+                        start: pixel frame 0 or 1 + 8 * k) or guide (a
+                        keyframe at any pixel frame); with one trailing token,
+                        a binding keyword selects BINDING and an integer
+                        selects CRF. FRAME_IDX may be 'last', so an end anchor
+                        follows the frame count --auto-duration picks. CRF (0
+                        = no re-compression) defaults to the model's: 33
+                        before LTX-2.4, 18 from 2.4. Mirrors upstream LTX_2_3
+                        --image.
   --segment ARG [ARG ...]
                         Prompt Relay segment: a local prompt gated to a slice
                         of the timeline. Form: TEXT [LEN_FRAMES] (LEN_FRAMES
@@ -162,19 +175,34 @@ options:
                         Repeatable, in timeline order — e.g. --segment 'a red
                         car' --segment 'a blue sky'. The global --prompt
                         applies to all frames. Works on all generate modes
-                        (video cross-attention); on CFG modes the mask applies
-                        to the conditional pass only. Not compatible with
-                        modality tiling.
+                        (video and audio cross-attention, see --relay-audio-
+                        strength); on CFG modes the masks apply to the
+                        conditional pass only. Not compatible with modality
+                        tiling.
   --relay-epsilon RELAY_EPSILON
                         Prompt Relay falloff (smaller = sharper temporal
                         gating). Default: 1e-3.
   --relay-strength RELAY_STRENGTH
                         Prompt Relay penalty multiplier (higher = stricter
                         segment isolation). Default: 1.0.
+  --relay-audio-strength RELAY_AUDIO_STRENGTH
+                        Prompt Relay penalty multiplier on the audio->text
+                        cross-attention (audio_attn2), so each segment's
+                        speech and sounds stay in its slice of the timeline. 0
+                        = video-only relay. Default: 1.0 on --distilled /
+                        --dfr (as the reference ComfyUI node), 0 on the CFG
+                        modes, where it did not move the speech; set it to opt
+                        in there.
+  --relay-audio-epsilon RELAY_AUDIO_EPSILON
+                        Prompt Relay falloff for the audio mask, in (0, 1).
+                        Default: --relay-epsilon.
   --steps STEPS         Denoising steps for one-stage (default: 30)
   --two-stage           Two-stage pipeline: dev model + CFG at half-res,
                         upscale, distilled LoRA refine (needs a pack with the
                         dev transformer and the distilled LoRA)
+  --refine-audio        --two-stage only: denoise the audio in stage 2 with
+                        the video instead of keeping the stage-1 audio
+                        (upstream refine_audio)
   --two-stages-hq       HQ two-stage pipeline (res_2s sampler on both stages).
                         Mirrors upstream TI2VidTwoStagesHQPipeline.
   --distilled           Distilled two-stage pipeline (half-res distilled +
@@ -205,10 +233,11 @@ options:
                         (default), 2 = stage 1 at H/4 and stage 2 + temporal
                         rounds at H/2, then a full-res detailing epilogue
                         (Lanczos-upsampled re-encoded keyframes, then a
-                        windowed denoise: one step on 2x2 spatial tiles, the
-                        rest on 4x4). Dims are floored to multiples of 128 px,
-                        with a warning. --dfr only; not compatible with
-                        --segment or --tile-*.
+                        windowed denoise, one step then the rest, on one grid
+                        of spatial tiles of at most 32 latent cells (1024 px)
+                        overlapping by 2). Dims are floored to multiples of
+                        128 px, with a warning. --dfr only; not compatible
+                        with --segment or --tile-*.
   --temporal-upscalings {0,1,2}
                         DFR temporal x2 refine rounds: 0 = base fps, 1 = 2x
                         frames and fps (2 tiles), 2 = 4x (4 tiles). --dfr
@@ -228,7 +257,23 @@ options:
                         video. Default: the upstream DEFAULT_NEGATIVE_PROMPT
                         (common artifacts and quality issues). An empty string
                         encodes "" verbatim. CFG pipelines only: rejected by
-                        --distilled and --dfr.
+                        --distilled and --dfr unless --nag is set.
+  --nag                 [experimental] Normalized Attention Guidance: apply
+                        --negative-prompt on --distilled / --dfr, which have
+                        no CFG. The negative prompt acts inside the text
+                        cross-attentions (video and audio) instead of through
+                        an unconditional pass: a few percent per step instead
+                        of 2x. Requires --negative-prompt.
+  --nag-scale NAG_SCALE
+                        NAG extrapolation factor, >= 1 (1 = no effect).
+                        Default: 11.0 (kijai's LTX2_NAG node).
+  --nag-alpha NAG_ALPHA
+                        NAG blend of the guided output with the plain one, in
+                        [0, 1]. Default: 0.25.
+  --nag-tau NAG_TAU     NAG clip on how far the guided output's L1 norm may
+                        grow over the plain one's. Default: 2.5.
+  --nag-video-only      Guide only the video cross-attention (attn2); leave
+                        the audio one (audio_attn2) unguided.
   --stg-scale STG_SCALE
                         STG guidance scale (default: 1.0 standard, 0.0 HQ —
                         upstream LTX_2_3_PARAMS)
@@ -241,10 +286,11 @@ options:
                         2.5 -> ltx-2.5-22b-distilled-lora-450-bf16)
   --distilled-lora-strength DISTILLED_LORA_STRENGTH
                         Distilled LoRA strength for stage 2 (default: 1.0)
-  --enable-teacache     generate --two-stage / --two-stages-hq and a2v only
-                        (LTX-2.3 packs): enable TeaCache stage-1 acceleration
-                        (opt-in, ~1.46x speedup on Euler at default thresh;
-                        see CLAUDE.md)
+  --enable-teacache     generate --two-stage / --two-stages-hq and a2v (not
+                        --distilled / --dfr) only (LTX-2.3 packs): enable
+                        TeaCache stage-1 acceleration (opt-in, ~1.46x speedup
+                        on Euler at default thresh; see
+                        docs/reference/pipeline-internals.md)
   --teacache-thresh TEACACHE_THRESH
                         Override TeaCache rel_l1_thresh (default 0.5 on --two-
                         stage and a2v, 1.0 on --two-stages-hq; higher = more

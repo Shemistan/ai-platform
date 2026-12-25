@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,17 @@ from aiplatform.video import models as video_models
 SERVICE_DIR = Path(__file__).resolve().parent.parent
 SCRIPT = SERVICE_DIR / "tools" / "setup-model.sh"
 README = SERVICE_DIR / "README.md"
+
+
+def pinned(name: str) -> str:
+    """Версия пайплайна, закреплённая в setup-model.sh (MFLUX_VERSION=…)."""
+    found = re.search(rf"^{name}=(\S+)$", SCRIPT.read_text(), re.M)
+    assert found, name
+    return found.group(1)
+
+
+MFLUX = f"mflux-{pinned('MFLUX_VERSION')}"
+FLUX2 = f"flux2cli-{pinned('FLUX2_VERSION')}"
 
 
 def run(*args: str, cwd: Path = SERVICE_DIR, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -93,7 +105,7 @@ class SettingsTest(unittest.TestCase):
             (models_dir / model.weights).mkdir(parents=True)
             (models_dir / model.weights / photo_models.MARKER).touch()
             photo_home = root / "photogen"
-            mflux_bin = photo_home / "mflux-0.22.0" / "bin"
+            mflux_bin = photo_home / MFLUX / "bin"
             mflux_bin.mkdir(parents=True)
             (mflux_bin / "mflux-generate-qwen").write_text("#!/bin/sh\n")
             (mflux_bin / "mflux-generate-qwen").chmod(0o755)
@@ -138,7 +150,7 @@ class MfluxEnvTest(unittest.TestCase):
         model = next(m for m in photo_models.CATALOG if m.id == "z-image-turbo")
         (models_dir / model.weights).mkdir(parents=True)
         (models_dir / model.weights / photo_models.MARKER).touch()
-        self.mflux_bin = self.root / "photogen" / "mflux-0.22.0" / "bin"
+        self.mflux_bin = self.root / "photogen" / MFLUX / "bin"
         self.calls = self.root / "uv-calls"
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
@@ -167,7 +179,7 @@ class MfluxEnvTest(unittest.TestCase):
         self.install()
 
         calls = self.calls.read_text().splitlines()
-        self.assertIn("mflux==0.22.0 pillow<13", calls[-1])
+        self.assertIn(f"mflux=={pinned('MFLUX_VERSION')}", calls[-1])
         self.assertIn(f"AIP_PHOTO_MFLUX_BIN={self.mflux_bin}", (self.root / "local.mk").read_text())
 
         self.install()
@@ -180,7 +192,7 @@ class MfluxEnvTest(unittest.TestCase):
 
         self.install()
 
-        self.assertIn("mflux==0.22.0 pillow<13", self.calls.read_text())
+        self.assertIn(f"mflux=={pinned('MFLUX_VERSION')}", self.calls.read_text())
 
     def test_env_that_still_fails_stops_the_install(self):
         uv = self.root / "bin" / "uv"
@@ -254,7 +266,7 @@ class EncoderCatalogTest(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Darwin" and platform.machine() == "arm64", "только Mac на Apple Silicon")
 @unittest.skipUnless(shutil.which("uv"), "нет uv")
 class Flux2ExtrasTest(unittest.TestCase):
-    """У поставленной FLUX.2 Klein докладываются mlx.metallib и текстовый энкодер (на фейках)."""
+    """У поставленной FLUX.2 Klein проверяются шейдеры MLX и докачивается текстовый энкодер (на фейках)."""
 
     def test_metallib_and_encoder_for_installed_klein(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -265,12 +277,14 @@ class Flux2ExtrasTest(unittest.TestCase):
             flux_dir.mkdir(parents=True)
             (flux_dir / f"{photo_models.MARKER}-klein-9b").touch()
             photo_home = root / "photogen"
-            flux_bin = photo_home / "flux2cli-v3.1.0" / "Flux2CLI"
+            flux_bin = photo_home / FLUX2 / "Flux2CLI"
             flux_bin.parent.mkdir(parents=True)
-            flux_bin.write_text("#!/bin/sh\n")
+            exports = root / "export-calls"
+            # Первый экспорт падает, как настоящий на GPU Timeout, — скрипт обязан повторить.
+            flux_bin.write_text(f'#!/bin/sh\necho "$*" >> "{exports}"\n[ "$(wc -l < "{exports}")" -gt 1 ]\n')
             flux_bin.chmod(0o755)
             # mflux «стоит»: его hf пишет, с чем его позвали, и кладёт веса как настоящий.
-            mflux_bin = photo_home / "mflux-0.22.0" / "bin"
+            mflux_bin = photo_home / MFLUX / "bin"
             mflux_bin.mkdir(parents=True)
             (mflux_bin / "mflux-generate-qwen").write_text("#!/bin/sh\n")
             (mflux_bin / "mflux-generate-qwen").chmod(0o755)
@@ -279,27 +293,33 @@ class Flux2ExtrasTest(unittest.TestCase):
                 f'#!/bin/sh\necho "$HF_HOME $*" >> "{calls}"\nmkdir -p "$4" && touch "$4/model.safetensors"\n'
             )
             (mflux_bin / "hf").chmod(0o755)
-            metallib = root / "mlx.metallib"
-            metallib.write_bytes(b"metal")
             env = {
                 "AIP_MODELS_DIR": str(models_dir),
                 "PHOTOGEN_HOME": str(photo_home),
                 "VIDEOGEN_HOME": str(root / "videogen"),
-                "MLX_METALLIB": str(metallib),
             }
 
+            # Без шейдеров в бандле установка останавливается с понятной причиной.
+            proc = run("flux2-klein-9b", cwd=root, env=env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("mlx-swift_Cmlx.bundle", proc.stderr + proc.stdout)
+
+            metallib = flux_bin.parent / "mlx-swift_Cmlx.bundle" / "Contents" / "Resources" / "default.metallib"
+            metallib.parent.mkdir(parents=True)
+            metallib.write_bytes(b"metal")
             proc = run("flux2-klein-9b", cwd=root, env=env)
 
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual((flux_bin.parent / "mlx.metallib").read_bytes(), b"metal")
             hf_home = models_dir / photo_models.CACHE_DIR / "hf"
             repo = "lmstudio-community/Qwen3-8B-MLX-4bit"
             expected = [str(hf_home), "download", repo, "--local-dir", str(models_dir / "models" / repo)]
             self.assertEqual(calls.read_text().split(), expected)
             self.assertIn(f'AIP_PHOTO_FLUX2_CMD="{flux_bin}"', (root / "local.mk").read_text())
+            export = f"export-quantized --flux-model klein-9b --transformer-quant qint8 --models-dir {flux_dir}"
+            self.assertEqual(exports.read_text().splitlines(), [export, export])
 
             # Второй прогон: всё на месте — ни копирования, ни скачивания.
-            proc = run("flux2-klein-9b", cwd=root, env={**env, "MLX_METALLIB": str(root / "нет-файла")})
+            proc = run("flux2-klein-9b", cwd=root, env=env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(len(calls.read_text().splitlines()), 1)
 

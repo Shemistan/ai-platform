@@ -111,7 +111,7 @@ class HappyPathTest(ServerCase):
         self.assertEqual(self.call("GET", "/../server.py")[0], 404)
         status, cfg = self.json("GET", "/api/photo/config")
         self.assertEqual((status, cfg["backend"], cfg["runners"]), (200, "fake", {"flux2": True, "mflux": True}))
-        self.assertEqual(len(cfg["models"]), 6)
+        self.assertEqual(len(cfg["models"]), 7)
         defaults = cfg["default_models"]
         self.assertEqual((defaults["txt2img"], defaults["outpaint"]), ("flux2-dev", "flux2-klein-9b"))
         self.assertEqual([m["id"] for m in cfg["modes"]], list(models.MODES))

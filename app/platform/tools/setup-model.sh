@@ -15,25 +15,23 @@
 #   VIDEOGEN_HOME (~/.local/share/videogen) — те же, что у старых setup-model.sh,
 #   поэтому уже поставленное ими не качается заново.
 # Закрытые лицензией веса (FLUX.2, Ideogram 4, LTX-2.5): токен Hugging Face в HF_TOKEN.
-# Для Flux2CLI докладывается mlx.metallib (в релизном zip его нет), для FLUX.2 Klein
-# заранее качается текстовый энкодер — иначе Flux2CLI тянет его на первой генерации.
+# Для FLUX.2 Klein заранее качается текстовый энкодер — иначе Flux2CLI тянет его на
+# первой генерации.
 # В конце пути к пайплайнам и каталог весов дописываются в local.mk (AIP_*);
 # остальные строки local.mk не трогаются.
 set -e
 cd "$(dirname "$0")/.." || exit 1  # app/platform
 
 # Версии пайплайнов. Вкладка «Обновления» подсказывает поднимать их здесь.
-MFLUX_VERSION=0.22.0
-# mflux не ограничивает Pillow сверху, а Pillow 13 на Python 3.12 падает при импорте (numbers._IntegralLike).
-MFLUX_PILLOW="pillow<13"
-FLUX2_VERSION=v3.1.0
+MFLUX_VERSION=0.25.0
+# mflux с 0.24 требует Pillow 13, а тот на Python 3.12 падает при импорте (numbers._IntegralLike) — окружение на 3.13.
+MFLUX_PYTHON=3.13
+FLUX2_VERSION=v3.2.0
 FLUX2_URL="https://github.com/VincentGourbin/flux-2-swift-mlx/releases/download/$FLUX2_VERSION/Flux2CLI-$FLUX2_VERSION-macOS.zip"
-LTX_VERSION=v0.16.2
+LTX_VERSION=v0.19.1
 # Запускатель Wan лежит в репозитории весов; ревизия закреплена — это исполняемый код.
 WAN_REVISION=86bfc9847512a9eb66886388b8b92ba81e0b6729
 GEMMA_REPO=mlx-community/gemma-3-12b-it-4bit
-# Flux2CLI v3.1.0 собран с mlx-swift 0.31.6 = MLX v0.31.1; шейдеры — из колеса mlx-metal той же версии.
-MLX_METAL_VERSION=0.31.1
 # SadTalker (вкладка «Диктор»): проект не развивается с 2023 года — ревизия и окружение закреплены.
 # На Mac он идёт на CPU; Python 3.10 и torch 2.0 — последние, с которыми встают его зависимости.
 SADTALKER_REVISION=cd4c0465ae0b54a6f85af57f5c65fec9fe23e7f8
@@ -157,51 +155,44 @@ token_help() {
   Токен — как пароль: в файлы проекта его не клади."
 }
 
-# --- фото: mflux (Qwen, Z-Image, Krea, Ideogram) и Flux2CLI (FLUX.2) ---
+# --- фото: mflux (Qwen, Z-Image, Krea, Ideogram, FLUX 3 Klein) и Flux2CLI (FLUX.2) ---
 
 # Готовность — по запуску, а не по файлу: зависимость может встать и не импортироваться.
 install_mflux() {
   ! "$MFLUX_ENV/bin/mflux-generate-qwen" --help >/dev/null 2>&1 || return 0
   echo "→ ставлю mflux $MFLUX_VERSION в $MFLUX_ENV"
   mkdir -p "$PHOTO_HOME"
-  uv venv --quiet --allow-existing --python 3.12 "$MFLUX_ENV"
-  uv pip install --quiet --python "$MFLUX_ENV/bin/python" "mflux==$MFLUX_VERSION" "$MFLUX_PILLOW"
+  uv venv --quiet --allow-existing --python "$MFLUX_PYTHON" "$MFLUX_ENV"
+  uv pip install --quiet --python "$MFLUX_ENV/bin/python" "mflux==$MFLUX_VERSION"
   "$MFLUX_ENV/bin/mflux-generate-qwen" --help >/dev/null || fail "mflux не запускается в своём окружении — вывод выше"
 }
 
 install_flux2() {
   [ ! -x "$FLUX2_BIN" ] || return 0
   echo "→ скачиваю Flux2CLI $FLUX2_VERSION"
-  dir="$(dirname "$FLUX2_BIN")"
-  mkdir -p "$dir"
-  curl -fsSL "$FLUX2_URL" -o "$dir/cli.zip" || fail "Flux2CLI не скачался: $FLUX2_URL"
-  unzip -q -o "$dir/cli.zip" -d "$dir"
-  rm -f "$dir/cli.zip"
+  cli_dir="$(dirname "$FLUX2_BIN")"
+  mkdir -p "$cli_dir"
+  curl -fsSL "$FLUX2_URL" -o "$cli_dir/cli.zip" || fail "Flux2CLI не скачался: $FLUX2_URL"
+  unzip -q -o "$cli_dir/cli.zip" -d "$cli_dir"
+  rm -f "$cli_dir/cli.zip"
+  # С v3.2.0 архив кладёт бинарник и его ресурсы в папку Flux2CLI-<версия>/ — поднимаем их
+  # к $FLUX2_BIN: шейдеры MLX ищутся в mlx-swift_Cmlx.bundle рядом с бинарником.
+  nested="$cli_dir/Flux2CLI-$FLUX2_VERSION"
+  if [ -d "$nested" ]; then
+    cp -R "$nested"/. "$cli_dir"/
+    rm -rf "$nested"
+  fi
   chmod +x "$FLUX2_BIN"
   # Бинарь не подписан: без этого Gatekeeper может не дать его запустить.
-  xattr -d com.apple.quarantine "$FLUX2_BIN" 2>/dev/null || true
+  xattr -dr com.apple.quarantine "$cli_dir" 2>/dev/null || true
 }
 
-# Релизный zip Flux2CLI — только бинарник; без mlx.metallib рядом FLUX.2 падает на
-# первой генерации («Failed to load the default metallib»). Берём файл из колеса
-# mlx-metal (или готовый из MLX_METALLIB) и кладём рядом с бинарником.
+# Без шейдеров MLX рядом с бинарником FLUX.2 падает на первой генерации («Failed to load
+# the default metallib», грабли №1). Архивы до v3.2.0 их не содержали; теперь они в бандле.
 ensure_metallib() {
-  dest="$(dirname "$FLUX2_BIN")/mlx.metallib"
-  [ ! -f "$dest" ] || return 0
-  if [ -n "$MLX_METALLIB" ]; then
-    [ -f "$MLX_METALLIB" ] || fail "MLX_METALLIB=$MLX_METALLIB — файла нет"
-    cp "$MLX_METALLIB" "$dest"
-  else
-    echo "→ докладываю mlx.metallib (mlx-metal==$MLX_METAL_VERSION) к Flux2CLI"
-    tmp="$(mktemp -d)"
-    uv pip install --quiet --target "$tmp" "mlx-metal==$MLX_METAL_VERSION" ||
-      fail "mlx-metal==$MLX_METAL_VERSION не скачался — нужна сеть к PyPI"
-    found="$(find "$tmp" -name mlx.metallib | head -1)"
-    [ -n "$found" ] || fail "в колесе mlx-metal==$MLX_METAL_VERSION нет mlx.metallib"
-    cp "$found" "$dest"
-    rm -rf "$tmp"
-  fi
-  echo "✓ mlx.metallib рядом с Flux2CLI"
+  cli_dir="$(dirname "$FLUX2_BIN")"
+  [ -f "$cli_dir/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ] ||
+    fail "у Flux2CLI $FLUX2_VERSION нет шейдеров MLX (mlx-swift_Cmlx.bundle) — удали $cli_dir и поставь заново"
 }
 
 # Текстовый энкодер Klein: Flux2CLI (swift-transformers) держит его рядом с --models-dir —
@@ -217,6 +208,25 @@ preload_encoder() {
     fail "энкодер $repo не скачался (нужна сеть к Hugging Face)"
 }
 
+# Klein с диска — bf16: Flux2CLI сжимает её до qint8 при каждой генерации, и на чипах Pro
+# macOS через раз убивает этот проход («GPU Timeout»). Сжимаем один раз при установке, дальше
+# Flux2CLI берёт готовую копию сам. Экспорт падает так же, поэтому с повторами; годную копию
+# Flux2CLI не пересобирает.
+prequantize() {
+  variant="$1" quant="$2" dir="$3" encoder="$4"
+  [ "$encoder" != "-" ] || return 0  # только Klein: Dev не проверена
+  echo "→ готовлю сжатую копию FLUX.2 ($variant, $quant, ~9 ГБ)"
+  try=1
+  while [ "$try" -le 5 ]; do
+    if "$FLUX2_BIN" export-quantized --flux-model "$variant" --transformer-quant "$quant" --models-dir "$dir"; then
+      return 0
+    fi
+    echo "  попытка $try не удалась" >&2
+    try=$((try + 1))
+  done
+  echo "⚠ сжатая копия $variant не создана: генерация может падать с GPU Timeout. Закрой тяжёлые программы и повтори установку." >&2
+}
+
 install_photo() {
   # shellcheck disable=SC2046
   set -- $(echo "$PHOTO_CATALOG" | grep "^$1 ")
@@ -228,6 +238,7 @@ install_photo() {
       install_flux2
       ensure_metallib
       preload_encoder "$encoder"
+      prequantize "$source" "$quant" "$dir" "$encoder"
     else
       install_mflux
     fi
@@ -264,6 +275,7 @@ $(token_help "$page" "$id")"
 $(token_help "$page" "$id")"
     }
     preload_encoder "$encoder"
+    prequantize "$source" "$quant" "$dir" "$encoder"
   fi
   touch "$marker"
   echo "✓ $id установлена"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -165,6 +166,16 @@ def _padding(raw: object, width: int, height: int) -> Padding:
     return padding
 
 
+def _check_flux2_steps(strength: float, steps: int) -> None:
+    """Flux2CLI делает strength × steps шагов с округлением вниз и на нуле отказывается работать."""
+    if strength * steps >= 1 - 1e-9:
+        return
+    lowest = math.ceil(20 / steps) / 20  # ползунок силы ходит по 0.05
+    raise ValidationError(
+        f"Сила изменений {strength:g} при {steps} шагах не даёт модели ни одного шага — подними силу до {lowest:g}."
+    )
+
+
 def build_spec(
     payload: object,
     available: list[Available],
@@ -227,6 +238,8 @@ def build_spec(
             strength = _number(payload["strength"], "Сила изменений")
             if not MIN_STRENGTH <= strength <= 1.0:
                 raise ValidationError(f"Сила изменений: от {MIN_STRENGTH:g} до 1.")
+        if model.backend == models.FLUX2:
+            _check_flux2_steps(strength, steps)
     elif payload.get("strength") is not None:
         raise ValidationError(f"У {model.label} в этом режиме нет настройки силы изменений.")
 

@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from aiplatform.photo import flux2, mflux, models, params
+from aiplatform.photo import flux2, jobs, mflux, models, params
 
 AVAILABLE = models.resolve(models_dir=Path("/models"), fake=True)
 BY_ID = {m.id: m for m in AVAILABLE}
@@ -53,6 +53,19 @@ class MfluxArgvTest(unittest.TestCase):
         argv = self.build(model="ideogram-4", detail="high")
         self.assertEqual(pairs(argv)["--preset"], "V4_QUALITY_48")
         self.assertNotIn("--steps", argv)
+
+    def test_flux3_klein_has_no_negative_or_guidance(self):
+        # mflux-generate-flux3 падает на --negative-prompt, а --guidance дистиллят игнорирует.
+        argv = self.build(model="flux3-klein")
+        flags = pairs(argv)
+        self.assertEqual(argv[0], "mflux-generate-flux3")
+        self.assertEqual(flags["--base-model"], "flux3-image-klein")
+        self.assertEqual(flags["--steps"], "16")
+        for absent in ("--guidance", "--image", "--negative-prompt"):
+            self.assertNotIn(absent, " ".join(argv))
+        for payload in ({"guidance": 5}, {"negative_prompt": "blur"}):
+            with self.assertRaises(params.ValidationError):
+                spec_for(model="flux3-klein", **payload)
 
     def test_img2img_inverts_strength(self):
         argv = self.build(mode="img2img", source=SRC, model="krea-2", strength=0.75)
@@ -164,6 +177,17 @@ class Flux2ProgressTest(unittest.TestCase):
         high = parser.snapshot()["percent"]
         parser.feed("Loading text encoder...")
         self.assertEqual(parser.snapshot()["percent"], high)
+
+
+class ErrorTextTest(unittest.TestCase):
+    def test_gpu_timeout_is_explained_even_if_not_last_line(self):
+        log = [f"libc++abi: [METAL] failed (00000002:{jobs.GPU_TIMEOUT})", "Qwen3 download complete: /models"]
+        self.assertEqual(jobs._error_text("Процесс завершён сигналом 6.", log), jobs.GPU_TIMEOUT_HINT)
+        self.assertIn("Qwen3 download", jobs._error_text("Процесс завершён сигналом 6.", log[1:]))
+
+    def test_error_line_wins_over_later_output(self):
+        log = ["Error: Invalid configuration: strength 0.1", "Qwen3 download complete: /models"]
+        self.assertEqual(jobs._error_text("Код 1.", log), "Код 1. Error: Invalid configuration: strength 0.1")
 
 
 if __name__ == "__main__":
