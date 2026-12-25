@@ -182,10 +182,14 @@ def generate_image(ctx: StepContext, prompt: str, target: Path, what: str, size:
     None — картинка из кэша, задачи не было."""
     svc = services(ctx)
     model, upscale = ctx.settings["image_model"], ctx.settings.get("upscale_images") or "none"
-    entry = cache.entry_id("image", prompt=prompt, model=model, size=size, upscale=upscale)
+    # LoRA персонажа (гофер на обложке) — сама по словам промпта; в ключе кэша, чтобы новая LoRA
+    # не отдавала картинку без неё.
+    lora = svc.photo.lora_for(model, prompt)
+    extra = {"lora": lora} if lora else {}
+    entry = cache.entry_id("image", prompt=prompt, model=model, size=size, upscale=upscale, **extra)
     if from_cache(ctx, entry, target, what):
         return None
-    payload = {"mode": "txt2img", "prompt": prompt, "size": size, "model": model}
+    payload = {"mode": "txt2img", "prompt": prompt, "size": size, "model": model, "lora": "auto"}
     try:
         job = svc.photo.create(payload)
     except ValueError as exc:

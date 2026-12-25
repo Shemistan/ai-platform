@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from aiplatform.photo.loras import AvailableLora, prompt_with_trigger
 from aiplatform.photo.models import IMG2IMG, TXT2IMG, Model
 from aiplatform.photo.params import GenerationSpec
 from aiplatform.photo.progress import LOADING, Progress
@@ -36,15 +37,22 @@ def build_argv(
     weights: str,
     source: Path | None = None,
     low_ram: bool = False,
+    lora: AvailableLora | None = None,
 ) -> list[str]:
-    """argv для команды mflux. cmd — как запустить `model.command`."""
+    """argv для команды mflux. cmd — как запустить `model.command`.
+
+    С LoRA персонажа в начало промпта встаёт её слово-триггер, файл — `--lora PATH SCALE`.
+    """
     if spec.mode not in (TXT2IMG, IMG2IMG):
         raise ValueError(f"mflux не умеет режим {spec.mode}")
     argv = [*cmd, "--model", weights]
     if model.base_model:
         argv += ["--base-model", model.base_model]
+    prompt = spec.full_prompt()
+    if lora is not None:
+        prompt = prompt_with_trigger(prompt, lora.lora)
     argv += [
-        f"--prompt={spec.full_prompt()}",  # слитно: промпт может начинаться с дефиса
+        f"--prompt={prompt}",  # слитно: промпт может начинаться с дефиса
         "--width", str(spec.width),
         "--height", str(spec.height),
         "--seed", str(spec.seed),
@@ -62,6 +70,8 @@ def build_argv(
         if source is None or spec.strength is None:
             raise ValueError("img2img без исходника или силы изменений")
         argv += ["--image", str(source), f"{source_strength(spec.strength):g}"]
+    if lora is not None and lora.path is not None:
+        argv += ["--lora", str(lora.path), f"{lora.lora.scale:g}"]
     if low_ram:
         argv.append("--low-ram")
     return argv

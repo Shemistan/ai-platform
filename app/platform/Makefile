@@ -1,4 +1,4 @@
-.PHONY: run demo smoke contracts asr-compare test test-serial cov lint check release-prep release-tag python-check models move-models install-agent \
+.PHONY: run demo smoke contracts asr-compare test test-serial cov lint check release-prep release-tag python-check models lora move-models install-agent \
 	uninstall-agent agent-status digest-check backup restore migrate-data tm-exclude deploy deployed
 
 # Нужен Python 3.11+. Не задан (make PYTHON=… или окружение) — берём первый подходящий
@@ -88,6 +88,12 @@ asr-compare: python-check
 models: python-check
 	@test -n "$(M)" || { echo "укажи модели: make models M=\"z-image-turbo ltx-2.3-q4\" (список: make models M=--list)" >&2; exit 2; }
 	sh tools/setup-model.sh $(M)
+
+# LoRA персонажа для «Фото» (photo/lora_train.py): make lora L=go-gopher FROM=~/Desktop/gopher-lora.
+# Несколько часов: запускай на ночь. DRY=1 — только проверить набор и конфиг.
+lora: python-check
+	@test -n "$(L)" || { echo "какую LoRA: make lora L=go-gopher FROM=<папка с картинками>" >&2; exit 2; }
+	$(PYTHON) -m aiplatform.photo.lora_train $(L) $(if $(FROM),--from "$(FROM)",) $(if $(DRY),--dry-run,)
 
 # Перенос всех весов на другой диск с правкой AIP_MODELS_DIR в local.mk: make move-models TO=~/local_models.
 move-models: python-check

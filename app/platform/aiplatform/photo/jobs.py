@@ -19,7 +19,7 @@ from aiplatform.core.fsutil import atomic_write
 from aiplatform.core.gate import Gate
 from aiplatform.core.schema import JOB_FIELDS, JOB_SCHEMA
 from aiplatform.core.uploads import UploadStore
-from aiplatform.photo import flux2, mflux, models, params, upscale
+from aiplatform.photo import flux2, loras, mflux, models, params, upscale
 from aiplatform.photo.config import PhotoConfig
 from aiplatform.photo.params import MAX_SEED, GenerationSpec, ValidationError
 from aiplatform.photo.upscale import UpscaleSpec
@@ -109,7 +109,7 @@ class JobManager:
 
     def create(self, payload: object) -> dict:
         """Задача из JSON запроса, как с вкладки: проверка параметров и постановка в очередь."""
-        spec = params.build_spec(payload, self._config.models(), self._uploads.size)
+        spec = params.build_spec(payload, self._config.models(), self._uploads.size, self._config.loras())
         return self.submit(spec)
 
     def wait(self, job_id: str, cancel: threading.Event | None = None) -> dict:
@@ -155,8 +155,14 @@ class JobManager:
             "source_url": f"{self._url}/uploads/{spec.source}" if spec.source else None,
             "mask_url": f"{self._url}/uploads/{spec.mask}" if spec.mask else None,
             "padding": asdict(spec.padding) if spec.padding.any() else None,
+            "lora": spec.lora,
         }
         return self._enqueue(job, spec, model)
+
+    def lora_for(self, model_id: str, prompt: str) -> str | None:
+        """Какую LoRA выберет lora="auto" для этого промпта — студии для ключа кэша."""
+        hit = loras.match(self._config.loras(), model_id, prompt)
+        return hit.id if hit else None
 
     def upscale(self, parent_id: str, payload: object) -> dict | None:
         """Увеличить готовую картинку задачи parent_id. None — нет такой задачи."""
@@ -312,9 +318,12 @@ class JobManager:
                 models_dir=model.path, source=source, mask=mask, low_ram=low_ram,
             )  # fmt: skip
             return argv, flux2.ProgressParser()
+        lora = next((item for item in self._config.loras() if item.id == spec.lora), None) if spec.lora else None
+        if spec.lora and (lora is None or not lora.installed):
+            raise runner.RunFailed(f"LoRA {spec.lora} удалена с диска до начала генерации.")
         argv = mflux.build_argv(
             self._config.mflux_cmd(model.model.command), model.model, spec, output,
-            weights=model.path, source=source, low_ram=low_ram,
+            weights=model.path, source=source, low_ram=low_ram, lora=lora,
         )  # fmt: skip
         return argv, mflux.ProgressParser()
 
