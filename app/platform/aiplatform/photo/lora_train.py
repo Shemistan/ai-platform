@@ -138,7 +138,8 @@ def train_config(lora: loras.Lora, *, weights: Path, dataset: Path, run_dir: Pat
         "low_ram": False,
         "training_loop": {"num_epochs": epochs, "batch_size": 1, "timestep_type": "sigmoid"},
         "optimizer": {"name": "AdamW", "learning_rate": 1e-4},
-        "checkpoint": {"save_frequency": every, "output_path": str(run_dir)},
+        # mflux дописывает к output_path «_<время>»: подкаталог держит результат внутри прогона
+        "checkpoint": {"save_frequency": every, "output_path": str(run_dir / "out")},
         "monitoring": {
             "preview_width": MAX_RESOLUTION,
             "preview_height": MAX_RESOLUTION,

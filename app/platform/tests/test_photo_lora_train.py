@@ -70,7 +70,7 @@ class ConfigTest(unittest.TestCase):
         cfg = lora_train.train_config(GOPHER, weights=Path("/w"), dataset=Path("/d"), run_dir=Path("/r"), pairs=24)
         self.assertEqual((cfg["model"], cfg["model_path"], cfg["data"]), ("krea-2", "/w", "/d"))
         self.assertIsNone(cfg["quantize"])
-        self.assertEqual(cfg["checkpoint"]["output_path"], "/r")
+        self.assertEqual(cfg["checkpoint"]["output_path"], "/r/out")
         targets = cfg["lora_layers"]["targets"]
         self.assertIn("blocks.{block}.attn.wq", [t["module_path"] for t in targets])
         self.assertTrue(all(t["blocks"] == {"start": 0, "end": 28} for t in targets))
@@ -91,7 +91,7 @@ class ConfigTest(unittest.TestCase):
 class AdapterTest(unittest.TestCase):
     def test_latest_checkpoint_is_unpacked(self):
         tmp = Path(tempfile.mkdtemp())
-        ckpt = tmp / "run" / "checkpoints"
+        ckpt = tmp / "run" / "out_20261225_222957" / "checkpoints"
         ckpt.mkdir(parents=True)
         for step, payload in ((200, b"old"), (1200, b"new")):
             with zipfile.ZipFile(ckpt / f"{step:07d}_checkpoint.zip", "w") as z:

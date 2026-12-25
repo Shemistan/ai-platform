@@ -62,7 +62,7 @@ troubleshooting — в [README сервиса](../app/platform/README.md); HTTP 
 появляется у Krea 2, когда LoRA обучена. «Сам по промпту» (по умолчанию) включает
 её, если персонаж назван в промпте («gopher», «гофер»); студия делает так же для
 обложек и слайдов. Обучить: `make lora L=go-gopher FROM=<папка с картинками>` в
-`app/platform` — несколько часов на M4 Pro 48 ГБ, лучше на ночь; подписи к картинкам
+`app/platform` — около 3 часов на M4 Pro 48 ГБ (512 px, ~800 шагов); подписи к картинкам
 лежат в `aiplatform/photo/assets/lora/go-gopher.tsv`. Готовый файл —
 `AIP_MODELS_DIR/loras/go-gopher-krea2.safetensors`: его можно скопировать на другой Mac.
 
