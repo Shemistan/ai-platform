@@ -1,4 +1,4 @@
-# flux2-inpaint: --help; снято 2026-10-17 (make contracts)
+# flux2-inpaint: --help; снято 2026-12-25 (make contracts)
 OVERVIEW: RePaint-style masked inpainting: regenerate the masked region of an
 image with a text prompt
 

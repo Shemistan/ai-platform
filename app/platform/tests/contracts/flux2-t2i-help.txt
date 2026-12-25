@@ -1,4 +1,4 @@
-# flux2-t2i: --help; снято 2026-10-17 (make contracts)
+# flux2-t2i: --help; снято 2026-12-25 (make contracts)
 OVERVIEW: Generate image from text prompt
 
 USAGE: flux2 t2i [<options>] <prompt>

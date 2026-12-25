@@ -15,25 +15,23 @@
 #   VIDEOGEN_HOME (~/.local/share/videogen) — те же, что у старых setup-model.sh,
 #   поэтому уже поставленное ими не качается заново.
 # Закрытые лицензией веса (FLUX.2, Ideogram 4, LTX-2.5): токен Hugging Face в HF_TOKEN.
-# Для Flux2CLI докладывается mlx.metallib (в релизном zip его нет), для FLUX.2 Klein
-# заранее качается текстовый энкодер — иначе Flux2CLI тянет его на первой генерации.
+# Для FLUX.2 Klein заранее качается текстовый энкодер — иначе Flux2CLI тянет его на
+# первой генерации.
 # В конце пути к пайплайнам и каталог весов дописываются в local.mk (AIP_*);
 # остальные строки local.mk не трогаются.
 set -e
 cd "$(dirname "$0")/.." || exit 1  # app/platform
 
 # Версии пайплайнов. Вкладка «Обновления» подсказывает поднимать их здесь.
-MFLUX_VERSION=0.24.0
-# mflux 0.24 требует Pillow 13, а тот на Python 3.12 падает при импорте (numbers._IntegralLike) — окружение на 3.13.
+MFLUX_VERSION=0.25.0
+# mflux с 0.24 требует Pillow 13, а тот на Python 3.12 падает при импорте (numbers._IntegralLike) — окружение на 3.13.
 MFLUX_PYTHON=3.13
-FLUX2_VERSION=v3.1.0
+FLUX2_VERSION=v3.2.0
 FLUX2_URL="https://github.com/VincentGourbin/flux-2-swift-mlx/releases/download/$FLUX2_VERSION/Flux2CLI-$FLUX2_VERSION-macOS.zip"
-LTX_VERSION=v0.16.2
+LTX_VERSION=v0.19.1
 # Запускатель Wan лежит в репозитории весов; ревизия закреплена — это исполняемый код.
 WAN_REVISION=86bfc9847512a9eb66886388b8b92ba81e0b6729
 GEMMA_REPO=mlx-community/gemma-3-12b-it-4bit
-# Flux2CLI v3.1.0 собран с mlx-swift 0.31.6 = MLX v0.31.1; шейдеры — из колеса mlx-metal той же версии.
-MLX_METAL_VERSION=0.31.1
 # SadTalker (вкладка «Диктор»): проект не развивается с 2023 года — ревизия и окружение закреплены.
 # На Mac он идёт на CPU; Python 3.10 и torch 2.0 — последние, с которыми встают его зависимости.
 SADTALKER_REVISION=cd4c0465ae0b54a6f85af57f5c65fec9fe23e7f8
@@ -172,36 +170,29 @@ install_mflux() {
 install_flux2() {
   [ ! -x "$FLUX2_BIN" ] || return 0
   echo "→ скачиваю Flux2CLI $FLUX2_VERSION"
-  dir="$(dirname "$FLUX2_BIN")"
-  mkdir -p "$dir"
-  curl -fsSL "$FLUX2_URL" -o "$dir/cli.zip" || fail "Flux2CLI не скачался: $FLUX2_URL"
-  unzip -q -o "$dir/cli.zip" -d "$dir"
-  rm -f "$dir/cli.zip"
+  cli_dir="$(dirname "$FLUX2_BIN")"
+  mkdir -p "$cli_dir"
+  curl -fsSL "$FLUX2_URL" -o "$cli_dir/cli.zip" || fail "Flux2CLI не скачался: $FLUX2_URL"
+  unzip -q -o "$cli_dir/cli.zip" -d "$cli_dir"
+  rm -f "$cli_dir/cli.zip"
+  # С v3.2.0 архив кладёт бинарник и его ресурсы в папку Flux2CLI-<версия>/ — поднимаем их
+  # к $FLUX2_BIN: шейдеры MLX ищутся в mlx-swift_Cmlx.bundle рядом с бинарником.
+  nested="$cli_dir/Flux2CLI-$FLUX2_VERSION"
+  if [ -d "$nested" ]; then
+    cp -R "$nested"/. "$cli_dir"/
+    rm -rf "$nested"
+  fi
   chmod +x "$FLUX2_BIN"
   # Бинарь не подписан: без этого Gatekeeper может не дать его запустить.
-  xattr -d com.apple.quarantine "$FLUX2_BIN" 2>/dev/null || true
+  xattr -dr com.apple.quarantine "$cli_dir" 2>/dev/null || true
 }
 
-# Релизный zip Flux2CLI — только бинарник; без mlx.metallib рядом FLUX.2 падает на
-# первой генерации («Failed to load the default metallib»). Берём файл из колеса
-# mlx-metal (или готовый из MLX_METALLIB) и кладём рядом с бинарником.
+# Без шейдеров MLX рядом с бинарником FLUX.2 падает на первой генерации («Failed to load
+# the default metallib», грабли №1). Архивы до v3.2.0 их не содержали; теперь они в бандле.
 ensure_metallib() {
-  dest="$(dirname "$FLUX2_BIN")/mlx.metallib"
-  [ ! -f "$dest" ] || return 0
-  if [ -n "$MLX_METALLIB" ]; then
-    [ -f "$MLX_METALLIB" ] || fail "MLX_METALLIB=$MLX_METALLIB — файла нет"
-    cp "$MLX_METALLIB" "$dest"
-  else
-    echo "→ докладываю mlx.metallib (mlx-metal==$MLX_METAL_VERSION) к Flux2CLI"
-    tmp="$(mktemp -d)"
-    uv pip install --quiet --target "$tmp" "mlx-metal==$MLX_METAL_VERSION" ||
-      fail "mlx-metal==$MLX_METAL_VERSION не скачался — нужна сеть к PyPI"
-    found="$(find "$tmp" -name mlx.metallib | head -1)"
-    [ -n "$found" ] || fail "в колесе mlx-metal==$MLX_METAL_VERSION нет mlx.metallib"
-    cp "$found" "$dest"
-    rm -rf "$tmp"
-  fi
-  echo "✓ mlx.metallib рядом с Flux2CLI"
+  cli_dir="$(dirname "$FLUX2_BIN")"
+  [ -f "$cli_dir/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ] ||
+    fail "у Flux2CLI $FLUX2_VERSION нет шейдеров MLX (mlx-swift_Cmlx.bundle) — удали $cli_dir и поставь заново"
 }
 
 # Текстовый энкодер Klein: Flux2CLI (swift-transformers) держит его рядом с --models-dir —

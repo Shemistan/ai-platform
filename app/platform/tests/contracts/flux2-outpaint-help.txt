@@ -1,4 +1,4 @@
-# flux2-outpaint: --help; снято 2026-10-17 (make contracts)
+# flux2-outpaint: --help; снято 2026-12-25 (make contracts)
 OVERVIEW: Extend an image on any of the four sides via Flux2OutpaintingChain
 
 USAGE: flux2 outpaint [<options>] --image <image> --prompt <prompt> --output <output>

@@ -1,4 +1,4 @@
-# mflux-generate-z-image-turbo: --help; снято 2026-11-16 (make contracts)
+# mflux-generate-z-image-turbo: --help; снято 2026-12-25 (make contracts)
 usage: mflux-generate-z-image-turbo [-h] [--verbose]
                                     [--battery-percentage-stop-limit BATTERY_PERCENTAGE_STOP_LIMIT]
                                     [--low-ram]
@@ -6,7 +6,7 @@ usage: mflux-generate-z-image-turbo [-h] [--verbose]
                                     [--vae-tiling]
                                     [--vae-tile-size VAE_TILE_SIZE]
                                     [--model MODEL] [--base-model MODEL]
-                                    [--quantize {3,5,4,6,8}]
+                                    [--quantize {3,4,5,6,8,16,bf16,none}]
                                     [--compute-precision {float16}]
                                     [--lora-style {couple,font,home,identity,illustration,portrait,ppt,sandstorm,sparklers,storyboard}]
                                     [--lora PATH [SCALE ...]]
@@ -27,8 +27,11 @@ usage: mflux-generate-z-image-turbo [-h] [--verbose]
                                     [--image-strength IMAGE_STRENGTH]
                                     [--pid-decode | --no-pid-decode]
                                     [--pid-degrade-sigma PID_DEGRADE_SIGMA]
-                                    [--float32 | --no-float32] [--make-conf]
-                                    [--no-exif] [--output OUTPUT]
+                                    [--float32 | --no-float32]
+                                    [--ssd-stream | --no-ssd-stream]
+                                    [--small-text-encoder | --no-small-text-encoder]
+                                    [--make-conf] [--no-exif]
+                                    [--output OUTPUT]
                                     [--stepwise-image-output-dir STEPWISE_IMAGE_OUTPUT_DIR]
                                     [--vae-full-precision | --no-vae-full-precision]
 
@@ -59,7 +62,8 @@ options:
                         controlnet-canny, schnell-controlnet-canny, dev-
                         controlnet-upscaler, dev-fill-catvton, krea-dev,
                         flux2-klein-4b, flux3-image-klein, flux3-image-klein-
-                        base, iris-3b, iris-3b-base, flux2-klein-9b,
+                        base, iris-3b, iris-3b-base, sensenova-u1.5,
+                        dreamlite, dreamlite-mobile, flux2-klein-9b,
                         flux2-klein-9b-kv, flux2-klein-base-4b, flux2-klein-
                         base-9b, qwen-image, qwen-image-edit, qwen-image-
                         edit-2511, fibo, fibo-lite, fibo-edit, fibo-edit-rmbg,
@@ -67,18 +71,21 @@ options:
                         lens-turbo, z-image-turbo-controlnet-union-2.1,
                         z-image-turbo, seedvr2-3b, ernie-image, ernie-image-
                         turbo, qwen-image-2.1-turbo-controlnet-union,
-                        seedvr2-7b, ideogram-4-fp8, boogu-image-turbo, moss-
-                        image-sft, moss-image-base, qwen-image-2.1, qwen-
-                        image-2.1-turbo, qwen-image-2.1-controlnet-union,
-                        anima-turbo, anima-aesthetic, anima-base) or any of
-                        its aliases, a HuggingFace repo org/model, or a local
-                        path.
+                        seedvr2-7b, ideogram-4-fp8, ideogram-4.6-dev, boogu-
+                        image-turbo, moss-image-sft, moss-image-base, qwen-
+                        image-2.1, qwen-image-2.1-turbo, qwen-
+                        image-2.1-controlnet-union, anima-turbo, anima-
+                        aesthetic, anima-base) or any of its aliases, a
+                        HuggingFace repo org/model, or a local path.
   --base-model MODEL    When using a third-party HuggingFace model or local
                         path, explicitly name the built-in model it is based
                         on (e.g. dev, schnell, qwen-image).
-  --quantize, -q {3,5,4,6,8}
-                        Quantize the model (3 or 5 or 4 or 6 or 8, Default is
-                        None)
+  --quantize, -q {3,4,5,6,8,16,bf16,none}
+                        Quantization level: 3, 4, 5, 6 or 8 bits, 16 or bf16
+                        for unquantized weights. A built-in model loads the
+                        mflux-community repo of that level. none (or off, 0)
+                        loads the upstream weights unquantized. Without -q,
+                        the level comes from the Mac's memory.
   --compute-precision {float16}
                         Run the inside of the attention and feed-forward
                         layers in this precision; the residual stream, norms,
@@ -155,6 +162,23 @@ options:
                         stream is about 30% faster. The two streams give
                         slightly different images for the same seed. Use this
                         flag to reproduce an image from an older release.
+  --ssd-stream, --no-ssd-stream
+                        Keep only the layer that is running in memory and read
+                        each layer from the model's saved shards on the SSD
+                        just before it runs (and one layer ahead while it
+                        computes). Needs weight files that name each layer as
+                        the model does: an mflux-save folder or a mflux-
+                        community repo, or for Qwen-Image-2.1 also the
+                        original repo. Meant for Macs whose RAM is smaller
+                        than the model; see the README of the model.
+  --small-text-encoder, --no-small-text-encoder
+                        Replace Z-Image-Turbo's Qwen3-4B text encoder with the
+                        distilled Qwen3-1.7B student and adapter from
+                        SearchingMan/Z-Image-Turbo-student-adapter. Downloads
+                        ~3.6 GB instead of ~8.0 GB. Text drawn in the image,
+                        attribute binding and non-English prompts come out
+                        worse than with the native encoder. See the Z-Image
+                        README.
   --make-conf, --metadata
                         Write the generation parameters to a JSON sidecar
                         (<output>.metadata.json). Use it again with --config-
