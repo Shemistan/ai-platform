@@ -29,6 +29,7 @@ class PhotoModule:
         backends = sorted({m.model.backend for m in available})
         return {
             "models": [m.public() for m in available],
+            "loras": [item.public() for item in self.config.loras()],
             "default_models": {mode: getattr(models.default(available, mode), "id", None) for mode in models.MODES},
             "backend": self.config.backend,
             "runners": {b: self.config.runner_available(b) for b in backends},

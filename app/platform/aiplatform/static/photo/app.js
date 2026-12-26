@@ -250,6 +250,7 @@ function syncControls() {
     Object.assign($("guidance"), { min: model.guidance.min, max: model.guidance.max, placeholder: String(model.guidance.default) });
   }
   $("negative-field").hidden = !model.negative;
+  syncLora(model);
   const hasStrength = model.strength_modes.includes(state.mode);
   $("strength-field").hidden = !hasStrength;
   if (hasStrength) {
@@ -260,6 +261,23 @@ function syncControls() {
       : "Меньше — ближе к исходному фото, больше — свободнее от него.";
   }
   renderStage();
+}
+
+// LoRA персонажей, обученные под выбранную модель (photo/loras.py). Выбор помним между моделями.
+function modelLoras(model) {
+  return (state.config?.loras || []).filter((l) => l.installed && l.models.includes(model.id));
+}
+
+function syncLora(model) {
+  const found = modelLoras(model);
+  $("lora-field").hidden = !found.length;
+  const keep = $("lora").value || "auto";
+  $("lora").replaceChildren(
+    h("option", { value: "auto" }, "Сам по промпту"),
+    h("option", { value: "" }, "Без LoRA"),
+    ...found.map((l) => h("option", { value: l.id }, `${l.label} — ${l.note}`)),
+  );
+  $("lora").value = [...$("lora").options].some((o) => o.value === keep) ? keep : "auto";
 }
 
 function setMode(mode) {
@@ -283,6 +301,7 @@ async function buildPayload() {
   if (model.guidance && $("guidance").value !== "") payload.guidance = Number($("guidance").value);
   if (model.negative && $("negative").value.trim()) payload.negative_prompt = $("negative").value;
   if (model.strength_modes.includes(state.mode)) payload.strength = Number($("strength").value);
+  if (modelLoras(model).length && $("lora").value) payload.lora = $("lora").value;
 
   if (state.mode === "txt2img") {
     payload.size = $("size").value;
@@ -368,6 +387,7 @@ function jobMeta(job) {
   }
   return [
     job.model_label,
+    job.lora ? `LoRA ${state.config?.loras?.find((l) => l.id === job.lora)?.label || job.lora}` : null,
     modeLabel(job.mode),
     `${job.width}×${job.height}`,
     job.preset || `шагов ${job.steps}`,

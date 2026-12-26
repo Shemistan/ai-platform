@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from aiplatform.photo import models
+from aiplatform.photo import loras, models
 from aiplatform.photo.models import IMG2IMG, INPAINT, OUTPAINT, TXT2IMG, Available
 
 MAX_PROMPT = 4000
@@ -92,6 +92,7 @@ class GenerationSpec:
     source: str | None = None  # id загруженного исходника
     mask: str | None = None
     padding: Padding = Padding()
+    lora: str | None = None  # id из loras.CATALOG
 
     def full_prompt(self) -> str:
         suffix = STYLES[self.style][1]
@@ -176,10 +177,28 @@ def _check_flux2_steps(strength: float, steps: int) -> None:
     )
 
 
+def _choose_lora(raw: object, model: models.Model, prompt: str, found: list[loras.AvailableLora]) -> str | None:
+    """Поле lora: "" — без неё, "auto" — по персонажу в промпте (если LoRA есть), иначе id."""
+    if raw in (None, ""):
+        return None
+    if raw == loras.AUTO:
+        hit = loras.match(found, model.id, prompt)
+        return hit.id if hit else None
+    item = next((f for f in found if f.id == raw), None)
+    if item is None:
+        raise ValidationError("Неизвестная LoRA.")
+    if model.id not in item.lora.models:
+        raise ValidationError(f"LoRA «{item.lora.label}» обучена не для {model.label}.")
+    if not item.installed:
+        raise ValidationError(f"LoRA «{item.lora.label}» не обучена: запусти make lora L={item.id}.")
+    return item.id
+
+
 def build_spec(
     payload: object,
     available: list[Available],
     size_of: Callable[[str], tuple[int, int] | None],
+    found_loras: list[loras.AvailableLora] | None = None,
 ) -> GenerationSpec:
     """Запрос API → проверенная спецификация. size_of — размер загруженного PNG по id."""
     if not isinstance(payload, dict):
@@ -268,8 +287,10 @@ def build_spec(
         width += padding.left + padding.right
         height += padding.top + padding.bottom
 
+    lora = _choose_lora(payload.get("lora"), model, prompt, found_loras or [])
+
     return GenerationSpec(
         mode=mode, model=model.id, prompt=prompt, style=style, width=width, height=height,
         detail=detail, steps=steps, preset=preset, guidance=guidance, negative_prompt=negative,
-        strength=strength, seed=seed, source=source, mask=mask, padding=padding,
+        strength=strength, seed=seed, source=source, mask=mask, padding=padding, lora=lora,
     )  # fmt: skip

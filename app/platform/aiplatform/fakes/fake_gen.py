@@ -33,6 +33,7 @@ def _mflux_parser(command: str) -> argparse.ArgumentParser:
     parser.add_argument("--preset")
     parser.add_argument("--guidance", type=float)
     parser.add_argument("--image", nargs="+")
+    parser.add_argument("--lora", nargs="+")
     parser.add_argument("--low-ram", action="store_true")
     parser.add_argument("--output", required=True)
     return parser

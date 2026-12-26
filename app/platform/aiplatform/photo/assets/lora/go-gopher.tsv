@@ -1,0 +1,28 @@
+# Подписи набора LoRA «Гофер Go» для Krea 2 (photo/lora_train.py): имя<TAB>подпись.
+# Внешность персонажа не описываем — её несёт слово-триггер g0pher; описываем позу, сцену, свет и стиль.
+# Картинки (не в git) — 24 штуки, сгенерированы gpt-image по одному образцу (01.png).
+preview	g0pher, the Go gopher mascot, running through a snowy city street at night holding a stack of papers, red scarf, dramatic backlight, 3D illustration
+01.png	g0pher, the Go gopher mascot, standing, front view, neutral expression, plain light grey studio background, soft 3D illustration
+02.png	g0pher, the Go gopher mascot, three-quarter view, waving one arm, plain white background, soft 3D illustration
+03.png	g0pher, the Go gopher mascot, side profile walking to the right, plain beige background, soft 3D illustration
+04.png	g0pher, the Go gopher mascot, back view, looking over its shoulder, plain light blue background, soft 3D illustration
+05.png	g0pher, the Go gopher mascot, running fast with a shocked face, snowy street at night, street lamp, motion blur and splashing snow, 3D illustration
+06.png	g0pher, the Go gopher mascot, jumping in the air with arms up, joyful, sunny green meadow with flowers, blue sky, 3D illustration
+07.png	g0pher, the Go gopher mascot, sitting at a wooden desk typing on a laptop, focused, cozy room with bookshelves, warm desk lamp light, 3D illustration
+08.png	g0pher, the Go gopher mascot, holding a stack of blank papers, surprised, bright office with windows, daylight, 3D illustration
+09.png	g0pher, the Go gopher mascot, close-up portrait of the face, curious expression, soft pastel bokeh background, 3D illustration
+10.png	g0pher, the Go gopher mascot, low angle hero pose standing on a rock, determined, dramatic orange sunset sky, 3D illustration
+11.png	g0pher, the Go gopher mascot, top-down view lying on green grass, relaxed, 3D illustration
+12.png	g0pher, the Go gopher mascot, holding a big wrench, fixing an old machine, workshop with tools, sparks, warm light, 3D illustration
+13.png	g0pher, the Go gopher mascot, wearing a red knitted scarf, snowfall in a winter forest, golden backlight, 3D illustration
+14.png	g0pher, the Go gopher mascot, riding a small red and white rocket through space, stars and nebula, 3D illustration
+15.png	g0pher, the Go gopher mascot, sleeping curled up on a pillow, eyes closed, dark blue bedroom at night, moonlight through the window, 3D illustration
+16.png	g0pher, the Go gopher mascot, laughing with open mouth, holding a cup of hot chocolate, cozy café interior, warm light, 3D illustration
+17.png	g0pher, the Go gopher mascot, scared, peeking from behind a big cardboard box, dim warehouse lighting, 3D illustration
+18.png	g0pher, the Go gopher mascot, pushing a heavy server rack with effort, sweat drop, data center with blue lights, 3D illustration
+19.png	g0pher, the Go gopher mascot, sitting on a rooftop ledge seen from behind, looking at city lights at night, full moon, 3D illustration
+20.png	g0pher, the Go gopher mascot, dancing happily, disco ball and colorful party lights, 3D illustration
+21.png	g0pher, the Go gopher mascot, standing in the rain holding a yellow umbrella, wet street with puddles and a lamp post, evening, 3D illustration
+22.png	g0pher, the Go gopher mascot, standing, front view, flat 2D vector illustration, no shading, plain white background
+23.png	g0pher, the Go gopher mascot, standing, front view, pencil sketch with blue watercolor fill, paper texture
+24.png	g0pher, the Go gopher mascot, dynamic action pose jumping to catch a falling cardboard package, motion blur, dramatic light rays, 3D illustration

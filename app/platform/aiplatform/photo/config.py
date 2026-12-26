@@ -11,7 +11,7 @@ from pathlib import Path
 from aiplatform import config as platform_config
 from aiplatform.config import Config, pick
 from aiplatform.core.settings import Settings
-from aiplatform.photo import models, upscale
+from aiplatform.photo import loras, models, upscale
 
 DEFAULT_FLUX2_CMD = "Flux2CLI"
 FAKE_GEN = Path(__file__).resolve().parent.parent / "fakes" / "fake_gen.py"
@@ -61,6 +61,9 @@ class PhotoConfig:
         """Модели каталога без выключенных в настройках."""
         off = self.settings.disabled("photo") if self.settings else set()
         return [m for m in models.resolve(models_dir=self.models_dir, fake=self.fake) if m.id not in off]
+
+    def loras(self) -> list[loras.AvailableLora]:
+        return loras.resolve(models_dir=self.models_dir, fake=self.fake)
 
 
 def _fake_cmd() -> tuple[str, ...]:

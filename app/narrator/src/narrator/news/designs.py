@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from datetime import date
 
 HERO = (
-    "Main character: the classic Go gopher mascot in Renée French's style — a chubby"
-    " light-blue body, big round white eyes with small black pupils, a small beige snout"
-    " with two white buck teeth, tiny ears, short arms and feet. Keep it recognizable as"
-    " the official Go gopher in any art style."
+    "Main character: the classic Go gopher mascot in Renée French's style — a cute plush"
+    " cartoon toy, not a real animal: a chubby pear-shaped body, bright sky-blue soft fur"
+    " (never grey, brown or shaggy), huge round white eyes with small black pupils, a small"
+    " beige muzzle with a dark nose and two big white buck teeth, tiny round blue ears,"
+    " short beige arms and feet. Keep it recognizable as the official Go gopher in any art style."
 )
 MOOD = (
     "Mood: a breaking-news cover — a frozen moment in the middle of the action, motion"
