@@ -31,7 +31,7 @@ CATALOG = (
         pipeline="wan",
         subdir="q4",
         # Модель обучена на 81 кадре при 16 кадрах/с — длиннее 5 с не берём.
-        limits=timeline.Limits(fps=16, durations_s=(2, 3, 4, 5), max_keyframes=0, audio=False),
+        limits=timeline.Limits(fps=16, durations_s=(2, 3, 4, 5), max_keyframes=0, audio=False, a2v=False),
     ),
 )
 CUSTOM_ID = "custom"

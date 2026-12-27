@@ -19,7 +19,7 @@ from aiplatform.core.fsutil import atomic_write
 from aiplatform.core.gate import Gate
 from aiplatform.core.http import malformed
 from aiplatform.core.schema import JOB_FIELDS, JOB_SCHEMA
-from aiplatform.core.uploads import UploadStore
+from aiplatform.core.uploads import IMAGE_MIME, UploadStore
 from aiplatform.video import living, ltx, models, timeline, wan
 from aiplatform.video.config import VideoConfig
 from aiplatform.video.timeline import GenerationSpec, ValidationError
@@ -140,16 +140,44 @@ class JobManager:
         return self.submit(living.build_spec(payload, model), model)
 
     def submit(self, spec: GenerationSpec, model: models.Available | None = None) -> dict:
+        if spec.retake:
+            raise ValidationError("Для доработки дубля используй отдельную команду.")
         model = model or self.pick(spec.model)
+        if spec.audio_upload_id:
+            if not model.limits.a2v:
+                raise ValidationError("Эта модель не принимает звук — выбери LTX.")
+            audio = self._uploads.path(spec.audio_upload_id)
+            if audio is None or audio.suffix not in (".wav", ".mp3"):
+                raise ValidationError("Загрузи звуковую дорожку в формате WAV или MP3.")
         for n, keyframe in enumerate(spec.keyframes, start=1):
-            if self._uploads.path(keyframe.upload_id) is None:
+            image = self._uploads.path(keyframe.upload_id)
+            if image is None or image.suffix[1:] not in IMAGE_MIME:
                 raise ValidationError(f"Кадр {n}: картинка не найдена, загрузи её заново.")
+        return self._enqueue(spec, model)
+
+    def submit_retake(self, spec: GenerationSpec) -> dict:
+        """Только для серверного кода: путь берётся из активного дубля, не из JSON запроса."""
+        model = self.pick(spec.model)
+        part = spec.retake
+        if model.pipeline != "ltx" or not part or spec.keyframes or spec.audio_upload_id:
+            raise ValidationError("Для доработки нужен исходный дубль LTX.")
+        if not part.source.is_file() or not part.source.resolve().is_relative_to(
+            self._config.data_dir.parent.resolve()
+        ):
+            raise ValidationError("Исходный дубль не найден в данных платформы.")
+        if not 0 <= part.start_s < part.end_s <= spec.duration_s:
+            raise ValidationError("Укажи отрезок внутри дубля в секундах.")
+        return self._enqueue(spec, model)
+
+    def _enqueue(self, spec: GenerationSpec, model: models.Available) -> dict:
         if spec.seed < 0:
             spec = replace(spec, seed=random.randrange(2**31))
         job_id = uuid.uuid4().hex[:12]
         job = {
             "id": job_id,
             "kind": spec.kind,
+            "mode": "retake" if spec.retake else "a2v" if spec.audio_upload_id else "generate",
+            "audio_upload_id": spec.audio_upload_id,
             "status": "queued",
             "created_at": time.time(),
             "started_at": None,
@@ -179,6 +207,8 @@ class JobManager:
             "error": None,
             "log": [],
         }
+        if spec.retake:
+            job.update(start_s=spec.retake.start_s, end_s=spec.retake.end_s)
         with self._lock:
             self._jobs[job_id] = job
             self._cancels[job_id] = threading.Event()
@@ -230,6 +260,7 @@ class JobManager:
             job, _ = schema.load_record(path, JOB_SCHEMA, check=JOB_FIELDS, problems=self.load_problems, label=label)
             if job is None:
                 continue
+            job.setdefault("mode", "generate")
             if job.get("status") in ACTIVE:
                 self._finish(job, "failed", error="Сервис был перезапущен во время генерации.")
             self._jobs[job["id"]] = job
@@ -285,9 +316,17 @@ class JobManager:
                 argv = wan.build_argv(
                     self._config.wan_cmd, spec, output, model=model.path, steps=self._config.wan_steps
                 )
+            elif spec.retake:
+                argv = ltx.build_retake_argv(
+                    self._config.ltx_cmd, spec, spec.retake.source, output,
+                    model=model.path, gemma=self._config.gemma(), low_ram=self._config.low_ram,
+                )  # fmt: skip
             else:
+                audio = self._uploads.path(spec.audio_upload_id) if spec.audio_upload_id else None
+                if spec.audio_upload_id and audio is None:
+                    raise runner.RunFailed("Звуковая дорожка удалена до начала генерации.")
                 argv = ltx.build_argv(
-                    self._config.ltx_cmd, spec, images, output,
+                    self._config.ltx_cmd, spec, images, output, audio_path=audio,
                     model=model.path, gemma=self._config.gemma(), low_ram=self._config.low_ram,
                 )  # fmt: skip
 

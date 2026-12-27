@@ -80,6 +80,19 @@ def answer(prompt: str) -> str:
         return f"cinematic wide shot illustrating: {topic}, dramatic light, vivid colors, no text"
     if os.environ.get("FAKE_LLM_GARBAGE"):
         return "Извини, не могу ответить в JSON."
+    if task == "film":
+        cast = json.loads(prompt.split("\nГерои: ", 1)[1].splitlines()[0])
+        shots = []
+        for line in prompt.partition("\nТекст:\n")[2].splitlines():
+            if not line.strip():
+                continue
+            name, _, words = line.partition(":")
+            hero = next((key for key, value in cast.items() if value == name.strip()), None)
+            shot = {"prompt": line.strip()}
+            if hero and words.strip():
+                shot.update(hero_ids=[hero], line={"hero_id": hero, "text": words.strip()})
+            shots.append(shot)
+        return json.dumps({"scenes": [{"title": "Сцена", "shots": shots}]}, ensure_ascii=False)
     if task == "plan":
         paras = [(num, _SENT.findall(text) or [("0", text)]) for num, text in _PARA.findall(prompt)]
         slides = []

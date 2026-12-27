@@ -1,0 +1,80 @@
+# ltx-2-mlx-retake: --help; снято 2026-12-27 (make contracts)
+usage: ltx-2-mlx retake [-h] --prompt PROMPT --output OUTPUT [--model MODEL]
+                        [--gemma GEMMA] [--seed SEED] [--quiet]
+                        [--stepwise-image-output-dir STEPWISE_IMAGE_OUTPUT_DIR]
+                        [--stepwise-interval STEPWISE_INTERVAL]
+                        [--stepwise-frames STEPWISE_FRAMES]
+                        [--stepwise-frame STEPWISE_FRAME] --video VIDEO
+                        --start START --end END [--distilled] [--steps STEPS]
+                        [--cfg-scale CFG_SCALE]
+                        [--negative-prompt NEGATIVE_PROMPT]
+                        [--stg-scale STG_SCALE] [--no-regen-audio] [--low-ram]
+
+options:
+  -h, --help            show this help message and exit
+  --prompt PROMPT, -p PROMPT
+                        Text prompt
+  --output OUTPUT, -o OUTPUT
+                        Output video path (.mp4)
+  --model MODEL, -m MODEL
+                        Model weights (HF repo or path, default:
+                        dgrauet/ltx-2.3-mlx-q8)
+  --gemma GEMMA         Gemma model for text encoding (default: mlx-
+                        community/gemma-3-12b-it-4bit)
+  --seed SEED, -s SEED  Random seed (-1 = random)
+  --quiet, -q           Suppress progress output
+  --stepwise-image-output-dir STEPWISE_IMAGE_OUTPUT_DIR
+                        [EXPERIMENTAL] Every N denoising steps, decode a short
+                        window of latent frames from the in-progress
+                        prediction and write it to this directory as a self-
+                        contained animated WebP — a couple of seconds of real
+                        motion at the current denoise quality. One file per
+                        step, written once; play them back to back for the
+                        whole progression. Keeps the VAE decoder resident
+                        through denoising, which raises peak memory. May
+                        change in future versions.
+  --stepwise-interval STEPWISE_INTERVAL
+                        Preview every N denoising steps (default: 1). The
+                        final step is always previewed.
+  --stepwise-frames STEPWISE_FRAMES
+                        Latent frames decoded per preview (default: 8). The
+                        VAE upsamples time 8x, so N latent frames yield 8N-7
+                        pixel frames — the default gives 57, about 2.3 s at 25
+                        fps. Cost is linear in this and independent of the
+                        clip's length. Set to 1 for a single still and no
+                        motion.
+  --stepwise-frame STEPWISE_FRAME
+                        Latent frame the preview window is centred on
+                        (default: the middle of the clip). Negative values
+                        count from the end, so -1 is the last frame.
+  --video VIDEO, -v VIDEO
+                        Source video file
+  --start START         Start latent frame index (inclusive)
+  --end END             End latent frame index (exclusive)
+  --distilled           [experimental] Retake with the distilled model: the
+                        8-step distilled sigma table, one forward per step, no
+                        CFG (upstream RetakePipeline's default mode). --cfg-
+                        scale, --stg-scale and --negative-prompt are rejected.
+  --steps STEPS         Denoising steps (default: 30; with --distilled: 8, the
+                        full distilled table)
+  --cfg-scale CFG_SCALE
+                        CFG guidance scale (default: 3.0; rejected by
+                        --distilled)
+  --negative-prompt NEGATIVE_PROMPT
+                        Negative prompt for CFG: what should not appear in the
+                        video. Default: the upstream DEFAULT_NEGATIVE_PROMPT
+                        (common artifacts and quality issues). An empty string
+                        encodes "" verbatim. CFG pipelines only: rejected by
+                        --distilled.
+  --stg-scale STG_SCALE
+                        STG guidance scale (default: 1.0 — upstream
+                        LTX_2_3_PARAMS; rejected by --distilled)
+  --no-regen-audio      Preserve original audio (don't regenerate)
+  --low-ram             Stream transformer blocks from mmap'd safetensors (see
+                        generate --low-ram)
+
+Cost note: denoising cost follows the TOTAL clip length, not the size of the
+regenerated window -- preserved frames are still computed and attended over on
+every pass, so retaking 1 latent frame of a 10 s clip costs the same as
+retaking all of it. An [estimate] line on stderr states the work before step 1
+and a time projection after it.

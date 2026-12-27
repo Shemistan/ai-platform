@@ -1,15 +1,18 @@
 """Сквозные тесты вкладки «Видео»: HTTP-сервер платформы + fake_ltx вместо модели."""
 
+from __future__ import annotations
+
 import json
 import logging
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from aiplatform import config as platform_config
 from aiplatform import server as server_module
-from aiplatform.core import http
+from aiplatform.core import http, uploads
 from aiplatform.video import timeline
 from tests.helpers import VideoServerCase, live_processes, poll, scaled, video_load, video_only
 
@@ -48,6 +51,22 @@ class HappyPathTest(ServerCase):
 
         _, listing = self.json("GET", "/api/video/jobs")
         self.assertEqual([j["id"] for j in listing["jobs"]], [job["id"]])
+
+    def test_audio_and_server_only_retake(self):
+        audio = self.app.ctx.uploads.save(b"RIFF....WAVE" + bytes(32), (uploads.AUDIO,))
+        payload = {"prompt": "кот", "audio_upload_id": audio, "frames": [{"upload_id": self.upload()}]}
+        status, job = self.json("POST", "/api/video/jobs", payload)
+        self.assertEqual((status, job["mode"]), (201, "a2v"))
+        self.assertEqual(self.wait(job["id"])[0]["status"], "done")
+        for bad in (
+            {"model": "wan-2.2-t2v-q4", "frames": []},
+            {"audio_upload_id": self.upload()},
+            {"audio_upload_id": "0" * 32},
+            {"audio_upload_id": None},
+            {"source_video": "source.mp4"},
+            {"frames": [{"upload_id": audio}]},
+        ):
+            self.assertEqual(self.json("POST", "/api/video/jobs", payload | bad)[0], 400)
 
     def test_job_survives_restart(self):
         _, job = self.json("POST", "/api/video/jobs", {"prompt": "p"})
@@ -168,6 +187,33 @@ class CancelTest(ServerCase):
         codes = [p.wait(scaled(5)) for p in procs]
         self.assertTrue(all(code < 0 for code in codes), f"отмена должна убивать процесс, а не ждать его: {codes}")
         self.assertFalse((Path(self.tmp.name) / "video" / "jobs" / running["id"] / "output.mp4").exists())
+
+
+class ModeTest(unittest.TestCase):
+    def test_wan_and_retake_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = platform_config.load({"AIP_BACKEND": "fake", "AIP_DATA_DIR": tmp})
+            app = server_module.App(config, video_only)
+            try:
+                jobs = app.modules["video"].jobs
+                aid = app.ctx.uploads.save(b"ID3" + bytes(64), (uploads.AUDIO,))
+                with self.assertRaises(timeline.ValidationError):
+                    jobs.create({"model": "wan-2.2-t2v-q4", "prompt": "закат", "audio_upload_id": aid})
+                with self.assertRaises(timeline.ValidationError):
+                    jobs.create({"prompt": "закат", "source_video": "x.mp4", "start_s": 0, "end_s": 1})
+                source = Path(tmp) / "video.mp4"
+                source.write_bytes(b"video")
+                for part in (
+                    timeline.Retake(source, 1, 1),
+                    timeline.Retake(source, 0, 5),
+                    timeline.Retake(Path(__file__), 0, 1),
+                ):
+                    spec = replace(timeline.build_spec({"prompt": "закат"}), retake=part)
+                    with self.assertRaises(timeline.ValidationError):
+                        jobs.submit_retake(spec)
+                self.assertEqual(jobs.list(), [])
+            finally:
+                app.close()
 
 
 class RestartRecoveryTest(unittest.TestCase):

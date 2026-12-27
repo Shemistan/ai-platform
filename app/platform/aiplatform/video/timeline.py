@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from aiplatform.core.http import malformed
 
@@ -42,6 +43,7 @@ class Limits:
     durations_s: tuple[int, ...] = DURATIONS_S
     max_keyframes: int | None = None  # None — сколько помещается на шкале; 0 — только промпт
     audio: bool = True
+    a2v: bool = True
 
     def public(self) -> dict:
         return {
@@ -49,6 +51,7 @@ class Limits:
             "durations_s": list(self.durations_s),
             "max_keyframes": self.max_keyframes,
             "audio": self.audio,
+            "a2v": self.a2v,
         }
 
 
@@ -59,6 +62,13 @@ LTX = Limits()
 class Keyframe:
     upload_id: str
     frame_idx: int
+
+
+@dataclass(frozen=True)
+class Retake:
+    source: Path
+    start_s: float
+    end_s: float
 
 
 @dataclass(frozen=True)
@@ -75,6 +85,8 @@ class GenerationSpec:
     model: str = ""  # id модели из каталога; пусто — модель по умолчанию
     fps: int = FPS
     kind: str = "video"  # "living" — живое фото, см. living.py
+    audio_upload_id: str = ""
+    retake: Retake | None = None
 
 
 def frames_for_duration(duration_s: int, fps: int = FPS) -> int:
@@ -149,6 +161,14 @@ def build_spec(payload: object, limits: Limits = LTX) -> GenerationSpec:
     if not isinstance(model, str):
         raise ValidationError(malformed("model должен быть строкой — id модели."))
 
+    if "source_video" in payload or "retake" in payload or payload.get("mode") == "retake":
+        raise ValidationError("Доработать дубль можно только в редакторе фильма.")
+    audio_id = payload.get("audio_upload_id", "")
+    if not isinstance(audio_id, str):
+        raise ValidationError(malformed("audio_upload_id должен быть строкой."))
+    if audio_id and not limits.a2v:
+        raise ValidationError("Эта модель не принимает звук — выбери LTX.")
+
     frames = payload.get("frames") or []
     if not isinstance(frames, list) or not all(isinstance(f, dict) for f in frames):
         raise ValidationError(malformed("frames должен быть списком объектов."))
@@ -173,7 +193,8 @@ def build_spec(payload: object, limits: Limits = LTX) -> GenerationSpec:
         duration_s=duration_s,
         preset=preset,
         seed=seed,
-        audio=limits.audio and bool(payload.get("audio", True)),
+        audio=bool(audio_id) or (limits.audio and bool(payload.get("audio", True))),
+        audio_upload_id=audio_id,
         keyframes=tuple(Keyframe(i, p) for i, p in zip(ids, positions, strict=True)),
         model=model,
         fps=limits.fps,

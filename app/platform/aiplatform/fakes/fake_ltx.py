@@ -1,4 +1,4 @@
-"""Имитация `ltx-2-mlx generate` для демо-режима и тестов.
+"""Имитация `ltx-2-mlx generate/a2v/retake` для демо-режима и тестов.
 
 Принимает те же флаги и печатает вывод в том же формате, что настоящий CLI
 (фазы в stderr, полосы tqdm через `\\r`), поэтому сервис идёт по тому же пути.
@@ -22,20 +22,31 @@ import time
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fake-ltx")
     sub = parser.add_subparsers(dest="command", required=True)
-    gen = sub.add_parser("generate")
-    gen.add_argument("--distilled", action="store_true", required=True)
-    gen.add_argument("--model", "-m", required=True)
-    gen.add_argument("--gemma")
-    gen.add_argument("--prompt", "-p", required=True)
-    gen.add_argument("--output", "-o", required=True)
-    gen.add_argument("--height", "-H", type=int, required=True)
-    gen.add_argument("--width", "-W", type=int, required=True)
-    gen.add_argument("--frames", "-f", type=int, required=True)
-    gen.add_argument("--frame-rate", type=float, required=True)
-    gen.add_argument("--seed", "-s", type=int, default=-1)
-    gen.add_argument("--no-audio", action="store_true")
-    gen.add_argument("--low-ram", action="store_true")
-    gen.add_argument("--image", "-i", action="append", nargs=3, default=[], metavar=("PATH", "FRAME", "STRENGTH"))
+    for name in ("generate", "a2v", "retake"):
+        gen = sub.add_parser(name)
+        gen.add_argument("--distilled", action="store_true", required=True)
+        gen.add_argument("--model", "-m", required=True)
+        gen.add_argument("--gemma")
+        gen.add_argument("--prompt", "-p", required=True)
+        gen.add_argument("--output", "-o", required=True)
+        gen.add_argument("--seed", "-s", type=int, default=-1)
+        gen.add_argument("--low-ram", action="store_true")
+        gen.set_defaults(image=[], no_audio=False)
+        if name == "retake":
+            gen.add_argument("--video", required=True)
+            gen.add_argument("--start", type=float, required=True)
+            gen.add_argument("--end", type=float, required=True)
+            gen.add_argument("--no-regen-audio", action="store_true")
+            continue
+        gen.add_argument("--height", "-H", type=int, required=True)
+        gen.add_argument("--width", "-W", type=int, required=True)
+        gen.add_argument("--frames", "-f", type=int, required=True)
+        gen.add_argument("--frame-rate", type=float, required=True)
+        gen.add_argument("--image", "-i", action="append", nargs=3, metavar=("PATH", "FRAME", "STRENGTH"))
+        if name == "a2v":
+            gen.add_argument("--audio", required=True)
+        else:
+            gen.add_argument("--no-audio", action="store_true")
     return parser
 
 
@@ -65,9 +76,17 @@ def _render(args: argparse.Namespace) -> None:
         with open(args.output, "wb") as fh:
             fh.write(b"\x00\x00\x00\x18ftypmp42" + b"fake-ltx placeholder " * 200)
         return
+    if args.command == "retake":
+        tint = f"negate=enable='between(t,{args.start},{args.end})'"
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", args.video, "-vf", tint, "-c:a", "copy", args.output]
+        subprocess.run(cmd, check=True)
+        return
     duration = args.frames / args.frame_rate
     size = f"{args.width}x{args.height}"
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
+    if args.command == "a2v":
+        cmd += ["-i", args.audio]
+    first = int(args.command == "a2v")
     if args.image:
         per = duration / len(args.image)
         for path, _, _ in args.image:
@@ -76,11 +95,15 @@ def _render(args: argparse.Namespace) -> None:
             f"scale={args.width}:{args.height}:force_original_aspect_ratio=increase,"
             f"crop={args.width}:{args.height},setsar=1,fps={args.frame_rate}"
         )
-        chains = "".join(f"[{i}:v]{scale}[v{i}];" for i in range(len(args.image)))
+        chains = "".join(f"[{first + i}:v]{scale}[v{i}];" for i in range(len(args.image)))
         inputs = "".join(f"[v{i}]" for i in range(len(args.image)))
         cmd += ["-filter_complex", f"{chains}{inputs}concat=n={len(args.image)}:v=1:a=0[out]", "-map", "[out]"]
     else:
         cmd += ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate={args.frame_rate}:duration={duration:.3f}"]
+    if args.command == "a2v":
+        if not args.image:
+            cmd += ["-map", "1:v"]
+        cmd += ["-map", "0:a", "-c:a", "aac", "-af", "apad", "-t", f"{duration:.6f}"]
     cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", args.output]
     subprocess.run(cmd, check=True)
 

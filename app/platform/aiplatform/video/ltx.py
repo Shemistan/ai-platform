@@ -43,13 +43,14 @@ def build_argv(
     model: str,
     gemma: str | None = None,
     low_ram: bool = False,
+    audio_path: Path | None = None,
 ) -> list[str]:
-    """argv для `ltx-2-mlx generate --distilled`. Кадры — в порядке spec.keyframes."""
+    """Генерация по промпту или звуку. Кадры — в порядке spec.keyframes."""
     if len(image_paths) != len(spec.keyframes):
         raise ValueError("число картинок не совпадает с числом кадров")
     argv = [
         *cmd,
-        "generate",
+        "a2v" if audio_path else "generate",
         "--distilled",
         "--model", model,
         f"--prompt={spec.prompt}",  # слитно: промпт может начинаться с дефиса
@@ -62,12 +63,39 @@ def build_argv(
     ]  # fmt: skip
     if gemma:  # текстовый энкодер LTX-2.3 вне кэша Hugging Face; пакеты 2.5 берут свой
         argv += ["--gemma", gemma]
-    if not spec.audio:
+    if audio_path:
+        argv += ["--audio", str(audio_path)]
+    elif not spec.audio:
         argv.append("--no-audio")
     if low_ram:
         argv.append("--low-ram")
     for keyframe, path in zip(spec.keyframes, image_paths, strict=True):
         argv += ["--image", str(path), str(keyframe.frame_idx), KEYFRAME_STRENGTH]
+    return argv
+
+
+def build_retake_argv(
+    cmd: tuple[str, ...],
+    spec: GenerationSpec,
+    source: Path,
+    output: Path,
+    model: str,
+    gemma: str | None = None,
+    low_ram: bool = False,
+) -> list[str]:
+    """У retake своя шкала времени в секундах, размер и частоту задаёт исходник."""
+    if spec.retake is None:
+        raise ValueError("Не задан отрезок для доработки.")
+    argv = [
+        *cmd, "retake", "--distilled", "--model", model, f"--prompt={spec.prompt}",
+        "--output", str(output), "--video", str(source), "--seed", str(spec.seed),
+        "--start", str(spec.retake.start_s), "--end", str(spec.retake.end_s),
+        "--no-regen-audio",
+    ]  # fmt: skip
+    if gemma:
+        argv += ["--gemma", gemma]
+    if low_ram:
+        argv.append("--low-ram")
     return argv
 
 
