@@ -1,0 +1,113 @@
+/* Общие панели и поля — в ui.css. У дорожек единая сетка с подписями слева. */
+.page-head, .wide { max-width: var(--container-wide); }
+.wide { --rule: calc(var(--sp-1) / 2); }
+.page-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.wide, .film-editor, .preview, .inspector, .workbench, .job, .list { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.panel h2 { margin: 0; }
+.panel, .card { overflow-wrap: anywhere; }
+.projects { grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--sp-12) * 6)), 1fr)); }
+.projects .panel { align-content: start; }
+.project-fields { display: grid; gap: var(--sp-3); grid-template-columns: 1.1fr .55fr 1.4fr 1.5fr; align-items: start; }
+.project-fields textarea { min-height: var(--control-h-md); height: calc(var(--control-h-md) + var(--sp-1)); }
+.project-panel .check { margin-right: var(--sp-3); }
+.queue { padding-top: var(--sp-2); border-top: calc(var(--sp-1) / 4) solid var(--line); align-items: start; }
+.queue summary { min-height: var(--control-h-sm); }
+.queue-list { max-height: calc(8 * var(--sp-12)); overflow: auto; }
+.film-editor, .workbench, .preview { display: grid; align-items: start; gap: var(--sp-4); }
+.workbench { grid-template-columns: minmax(0, 2fr) minmax(calc(8 * var(--sp-12)), 1fr); }
+.workbench:has(.inspector[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.preview { position: sticky; top: calc(var(--sp-12) + var(--sp-4)); }
+.screen {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  height: min(36vh, calc(8 * var(--sp-12)));
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--media-bg);
+  border-radius: var(--r-md);
+}
+.screen img, .screen video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.timecode { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.preview .toolbar input[type="range"] { min-width: calc(2 * var(--sp-12)); }
+.scene-pick { width: min(100%, calc(5 * var(--sp-12))); }
+.timeline {
+  --tracks: var(--control-h-sm) calc(2 * var(--sp-12)) var(--control-h-md) var(--control-h-sm);
+}
+.track-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); }
+.track-labels, .track-canvas { display: grid; grid-template-rows: var(--tracks); gap: var(--sp-1); }
+.track-labels { align-items: center; }
+.track-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.track-canvas { position: relative; }
+.track { position: relative; background: var(--sunken); border-radius: var(--r-sm); }
+.track > :is(button, span) {
+  position: absolute;
+  inset-block: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  padding-inline: var(--sp-2);
+  display: block;
+  text-align: left;
+  font-size: var(--fs-sm);
+  line-height: var(--control-h-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track button { cursor: pointer; }
+.track > button:focus-visible { outline-offset: calc(-1 * var(--rule)); }
+.scenes > :is(button, span) { border-left: var(--rule) solid var(--border-strong); color: var(--muted); }
+.scenes button:hover { color: var(--accent); text-decoration: underline; }
+.track .clip {
+  padding: 0;
+  border: calc(var(--sp-1) / 4) solid var(--line);
+  background: var(--bg);
+  user-select: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.clip[aria-pressed="true"], .take.selected { outline: var(--rule) solid var(--accent); outline-offset: calc(-1 * var(--rule)); }
+.track .clip:focus-visible { outline-color: var(--text); }
+.clip.moving { opacity: .5; cursor: grabbing; }
+.clip img { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; }
+.clip-number, .clip-status { position: absolute; left: var(--sp-1); pointer-events: none; }
+.clip-number {
+  top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+.clip-status { bottom: var(--sp-1); display: flex; gap: var(--sp-1); line-height: var(--lh-body); }
+.lines button { background: var(--info-bg); color: var(--info); }
+.music span { width: 100%; background: var(--success-bg); color: var(--success); }
+.playhead, .drop-marker { position: absolute; inset-block: 0; width: var(--rule); background: var(--danger); pointer-events: none; }
+.drop-marker { width: var(--sp-1); background: var(--accent); }
+.shot-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.inspector textarea { min-height: var(--sp-12); }
+.shot-frame, .angle, .thumb img { display: block; width: 100%; object-fit: contain; border-radius: var(--r-md); }
+.shot-frame { max-height: calc(6 * var(--sp-12)); }
+.angle { aspect-ratio: 1; background: var(--sunken); }
+.takes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(3 * var(--sp-12))), 1fr)); gap: var(--sp-2); }
+.take { min-width: 0; align-content: start; padding: var(--sp-2); }
+.take .btn { white-space: normal; padding-inline: var(--sp-1); }
+.thumb { position: relative; border: 0; padding: 0; border-radius: var(--r-md); background: var(--media-bg); cursor: pointer; }
+.thumb img { aspect-ratio: 16 / 9; }
+.thumb .icon-svg { position: absolute; inset: 0; margin: auto; background: var(--panel); border-radius: var(--r-pill); padding: var(--sp-2); width: var(--sp-8); height: var(--sp-8); }
+
+@media (max-width: 960px) {
+  .workbench { grid-template-columns: minmax(0, 1fr); }
+  .preview { position: static; }
+  .project-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .page-head, .project-fields { grid-template-columns: minmax(0, 1fr); }
+  .wide { padding-inline: var(--sp-3); }
+  .panel { padding: var(--sp-3); }
+  .timeline .range-row { min-width: 0; }
+  .preview .toolbar input[type="range"] { flex-basis: 100%; order: 1; }
+}

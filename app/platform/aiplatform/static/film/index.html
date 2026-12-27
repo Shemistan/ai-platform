@@ -1,5 +1,29 @@
 <!doctype html>
-<meta charset="utf-8">
-<link rel="icon" href="/favicon.svg">
-<title>Фильм</title>
-<h1>Фильм</h1>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Фильм — AI Platform</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/common.css">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="page-head">
+    <div class="page-title">
+      <h1>Фильм</h1>
+      <nav class="segmented" aria-label="Разделы фильма">
+        <button type="button" id="projects">Фильмы</button>
+        <button type="button" id="heroes">Герои</button>
+      </nav>
+      <span class="chip tone-warning" id="demo" hidden>Демо, без моделей</span>
+    </div>
+    <div class="toolbar" id="actions"></div>
+  </header>
+  <main class="wide" id="film"></main>
+  <script src="/nav.js" type="module"></script>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
