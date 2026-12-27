@@ -54,12 +54,13 @@
 | Пакет | API | Что |
 |---|---|---|
 | `photo/` | `/api/photo/` | картинки (mflux, Flux2CLI), правка/маска/расширение, апскейл SeedVR2; `jobs.py`, `models.py` CATALOG; LoRA персонажей — `loras.py` (`lora: auto` по словам промпта), обучение `make lora` — `lora_train.py` |
-| `video/` | `/api/video/` | ролики LTX и Wan, ключевые кадры (`timeline.py`), «живое фото» (`living.py`) |
+| `video/` | `/api/video/` | ролики LTX и Wan, LTX по звуку `a2v` (`audio_upload_id`) и серверный `submit_retake`, ключевые кадры (`timeline.py`), «живое фото» (`living.py`) |
 | `audio/` | `/api/audio/` | текст → mp3 через narrator; движки и голоса — `voices.py` |
 | `avatar/` | `/api/avatar/` | «Диктор»: персонаж по фото говорит текст — озвучка очередью «Аудио», анимация SadTalker (`sadtalker.py`), персонажи `characters.py` |
 | `montage/` | `/api/montage/` | «Монтаж»: своя запись → ролик (ниже) |
 | `motion/` | `/api/motion/` | «Моушн»: готовое видео → анимации агентов с таймкодами (ниже) |
 | `transcribe/` | `/api/transcribe/` | «Расшифровка»: видео или аудио → текст абзацами, `.md` с таймкодами, `.srt`/`.vtt`; модели и воркер «Монтажа» (`montage/asr.py`), `formats.py` — форматы, `jobs.py` — очередь (PRD-032) |
+| `film/` | `/api/film/` | «Фильм»: редактор мультфильмов и нейрофильмов — герои, сцены, шоты, реплики, дубли видео, своя очередь, сборка (ниже) |
 | `studio/` | `/api/studio/` | сценарии выпусков и доска «Выпуски» (ниже) |
 | `library/` | `/api/library/` | «Статьи»: библиотека narrator через мост, озвучка/проверка/отправка — фоновые `core.tasks` |
 | `news/` | `/api/news/` | источники, главное за день, добор упавших, обзоры недели/месяца |
@@ -130,19 +131,12 @@ export` (`approvals`, `approve`); `schemas.py` — JSON Schema из `contracts/m
 результат в целых кадрах ↔ исходник (§4, `docs/TIMEBASE.md`); `decisions.py` — `decisions.jsonl` (роль,
 модель, версия промпта, хэши); `capabilities.py` — реестр возможностей с probe и маршрутизацией (§3);
 `source_manifest.json`, `edl.json`. Аудит машины — `docs/ENVIRONMENT_AUDIT.md`.
-Раскадровка (действие `story`, §5.3–5.5): `documents.py` материалы md/txt/docx/pdf → фрагменты;
-`knowledge.py` утверждения с цитатами (LLM `montage_knowledge`); `narrative.py` биты по словам
-исходника (`montage_beats`); `style.py` стиль-библия с ревизиями `styles/` (`montage_style`);
-`storyboard.py` сцены с оценкой нужности, порогом, интервалом, якорем-словом и хэшем
-(`montage_storyboard`); `templates.py` — каталог 12 шаблонов HyperFrames (+ stat, quote; props-схемы
-`contracts/montage/templates/`); `scenes.py` — рендер `scenes/<id>/<hash>.mov` по кэшу, проверка, миниатюра.
-Сборка с раскадровкой рисует сцены вместо быстрых вставок; без HyperFrames сцены `blocked`.
-Финал и после (§5.7–5.8, §8): `timeline.py` — `timeline.json` (дорожки presenter/screen/overlays/captions/
-dialogue в кадрах), наложения финала берутся из него; `qa.py` — `qa_report.json` (QAItem: blackdetect,
-паузы, пик, ffprobe, сцены, субтитры; семантика по кругам проверки; ворота mechanical/semantic);
-`exports.py` — пресеты youtube_1080p / vertical_1080x1920 / prores_master, `exports/<n>/` с
-provenance.json и project.zip, экспорт при красных воротах только с причиной; `revisions.py` —
-снимки манифестов `revisions/<n>.json` после каждого действия и откат. Субтитры также `subtitles.vtt`.
+Раскадровка (действие `story`, §5.3–5.5): `documents.py` материалы → фрагменты; `knowledge.py` утверждения
+с цитатами; `narrative.py` биты по словам; `style.py` стиль-библия `styles/`; `storyboard.py` сцены с якорем-словом
+и хэшем; `templates.py` 12 шаблонов HyperFrames (`contracts/montage/templates/`); `scenes.py` рендер по кэшу.
+Финал и после (§5.7–5.8, §8): `timeline.py` — `timeline.json` (дорожки в кадрах); `qa.py` — `qa_report.json`
+(ворота mechanical/semantic); `exports.py` — пресеты, `exports/<n>/` с provenance.json и project.zip;
+`revisions.py` — снимки манифестов и откат.
 Итеративное ревью (PRD-028, ADR 0012, `docs/ITERATIVE_REVIEW_IMPLEMENTATION_PLAN.md`) — пакет `review/`:
 `policy.py` настройки, профили весов, безопасные правки, защищённые области, бюджеты; `state.py` запуск
 и раунды (state machine, чекпоинт `review/runs/<id>/run.json`, после рестарта активный → `paused`);
@@ -151,18 +145,12 @@ diff); `engine.py` — `projects.review`: создать запуск, start/pau
 замечаниям и плану, спорное сравнение, выбор версии, optimistic lock по хэшу манифестов (`stale_revision`);
 `rounds.py` — стадии раунда (действие воркера `review`): `bundle.py` один проход ffmpeg по версии (прокси
 640p, кадры сцен и раз в 10 с, signalstats, ebur128, тишина; тексты для LLM) в `review/bundles/V<n>/`;
-`reviewers.py` 10 ролей трёх видов — measure (QA, звук, доступность: observed_*), heuristic (моушн, арт,
-композиция: без VLM `degraded` + `manual_check`), llm (`montage_review_<role>`); `issues.py` контракт
-замечания, валидатор, дедуп, конфликты, арбитр, ранг, политика; `planner.py` план с DAG, impact, оценкой,
-бюджетом, воротами по режиму, осцилляцией; `repair.py` правки манифестов (сцены через `storyboard.edit`,
-`caption_words`, `cut_words`) и пересборка `_render` с попытками; `compare.py` regression gate (hard gates,
-объективные метрики, судья `montage_review_judge` по профилю весов, решение; идентичный файл — не улучшение).
-Наблюдаемость (§14): `progress.py` — `Events` (append-only `events.jsonl` проекта, `seq`-курсор, ротация, фильтры,
-экспорт JSONL/CSV, ожидание для SSE), `Stats` (`montage/stats.json`: секунды на единицу веса стадии на этой машине),
-`eta` с уверенностью, `tree` (Project → Run → Phase → Round → Stage → Job → Task → Attempt из событий и
-`project.stages`), `resources` (только измеримое; GPU `unavailable`); `observe.py` — `projects.observe`: дерево,
-события по курсору, SSE-поток (снапшот + backfill + heartbeat), экспорт, агенты, история запусков, прогресс раунда.
-Воркер пишет события в `projects.py` (`emit`, стадии, jobs ffmpeg/asr/llm с fps из `-progress`, сцены) и `rounds.py`.
+`reviewers.py` 10 ролей: measure, heuristic (без VLM `degraded` + `manual_check`), llm (`montage_review_<role>`);
+`issues.py` контракт замечания, дедуп, арбитр, политика; `planner.py` план с DAG и бюджетом; `repair.py` правки
+манифестов и пересборка; `compare.py` regression gate (hard gates, метрики, судья `montage_review_judge`).
+Наблюдаемость (§14): `progress.py` — `Events` (`events.jsonl` проекта, `seq`-курсор, экспорт, ожидание для
+SSE), `Stats` (`montage/stats.json` для ETA), `tree` (Project → … → Attempt), `resources`; `observe.py` —
+`projects.observe`: дерево, события, SSE, агенты, история запусков. События пишут `projects.py` и `rounds.py`.
 
 ## Моушн `motion/`
 
@@ -175,6 +163,15 @@ diff); `engine.py` — `projects.review`: создать запуск, start/pau
 `projects.py`, переделка и добавление сцены — действия `scene`/`add`. Исходник не меняется (ADR нет:
 LLM — ADR 0006, файлы — 0007).
 
+## Фильм `film/`
+
+Мультфильм или нейрофильм (PRD-035, ADR 0013). `heroes.py` — общие герои, голоса и ракурсы. `projects.py` — сцены,
+шоты, реплики, кадры, неизменяемые дубли (`take.json`), выбор дубля, архив и экспорт. `model.py` — длины с подрезкой,
+промпт, подпись входов, продолжение с последнего видимого кадра. `director.py` ведёт очередь `queue.json` (line → «Аудио»,
+frame → «Фото», take/retake → «Видео» по одной, зависимости, сверка после рестарта, ETA, 200 завершённых задач).
+Речь в кадре — LTX `a2v`. `render.py` — 24 кадра/с, concat, реплики и SRT с учётом подрезки a2v, музыка с приглушением,
+`manifest.json`. `script.py` разбирает сценарий через LLM.
+
 ## Фронтенд `aiplatform/static/`
 
 Ванильный JS, ES-модули без сборки; страница вкладки = `static/<tab>/index.html` + `app.js`.
@@ -185,7 +182,7 @@ LLM — ADR 0006, файлы — 0007).
   `tokens.css` (все цвета/размеры), `ui.css` (компоненты), `common.css` (шапка, база).
 - Вкладки: `today/` «Сегодня» (+`core/today.js`), пространства (PRD-033) `generate/`, `newsroom/`, `articles/` (альбом — `core/album.js`, выпуски — `core/releases.js`), `photo/` (+`exif.js`, `geometry.js`), `video/` (+`frames.js`), `audio/`, `avatar/` (+`form.js`), `transcribe/` (+`view.js`), `montage/` (+`plan.js`, `stages.js`, `storyboard.js`,
   `review.js`/`review-ui.js` — панель ревью, `progress.js`/`progress-ui.js` — панель прогресса с SSE и виртуализацией логов),
-  `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
+  `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`, `forms.js`, `queue.js`), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
   `media.js`, `publish.js`, `settings.js`, `fields.js` — поля настроек, общие с «Настройками дайджеста»), `library/` «Статьи», `news/`,
   `channels/`, `updates/`, `settings/` (+`settings/digest/` «Настройки дайджеста», меню «Новости»).
 - Тесты фронта: `app/platform/tests/js/*.test.mjs` (`node --test`, в `make lint`).
@@ -242,6 +239,8 @@ render, index, news …, bot …, bridge). Проверки — `make check` (ru
   `review/versions/V<n>/`, `review/bundles/V<n>/`, `events.jsonl` (события конвейера, курсор `seq`); `montage/stats.json` — секунды на
   единицу стадии для ETA;
   `montage/lessons.md` — выученные правила.
+- `film/`: `heroes/<id>/` (`hero.json`, `images/`), `queue.json`, `projects/<id>/` (`project.json`, `lines/`, `frames/`,
+  `shots/<sid>/takes/<n>/` — `video.mp4`, `last.png`, `thumb.jpg`, `take.json`; `music.*`, `exports/<n>/`).
 - `studio/projects/<id>/`: `project.json`, `source.md`, `text.md`, `screen.json`, `post.md`, `poster.*`,
   `plan.json`, `images/`, `clips/`, `voice.*`, `video.mp4`, `short.mp4`,
   `published.json`, `narrator/` (review.md судьи), `publish/<канал>/`;
@@ -267,7 +266,8 @@ ffmpeg — только `ffmpeg-full` (keg-only, в PATH или `AIP_FFMPEG`): �
 0007 файлы вместо БД · 0008 Telegram ботом, остальное ручным пакетом · 0009 версия
 схемы данных, миграции, карантин · 0010 лицензии движков озвучки и голос Charon · 0011 MASTER_SPEC
 (студия видеопродакшена) внутри платформы: проекция ТЗ на стек, что не делается · 0012 Iterative Review
-и панель наблюдаемости — файлами и воркером «Монтажа», без VLM честная деградация.
+и панель наблюдаемости — файлами и воркером «Монтажа», без VLM честная деградация · 0013 «Фильм» — отдельный модуль: сцены и шоты, своя
+очередь, LTX a2v вместо отдельного lip-sync.
 
 ## Запуск и проверки
 

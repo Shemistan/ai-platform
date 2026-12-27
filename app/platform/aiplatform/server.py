@@ -127,6 +127,7 @@ def default_modules(ctx: Context) -> list[Module]:
     from aiplatform.audio.service import AudioModule
     from aiplatform.avatar.service import AvatarModule
     from aiplatform.channels.service import ChannelsModule
+    from aiplatform.film.service import FilmModule
     from aiplatform.library.service import LibraryModule
     from aiplatform.montage.service import MontageModule
     from aiplatform.motion.service import MotionModule
@@ -147,6 +148,7 @@ def default_modules(ctx: Context) -> list[Module]:
         MotionModule(ctx),
         TranscribeModule(ctx),
         StudioModule(ctx),
+        FilmModule(ctx),
         LibraryModule(ctx),
         NewsModule(ctx),
         ChannelsModule(ctx),
@@ -165,6 +167,7 @@ NAV_GROUPS = {
     "montage": "generate",
     "motion": "generate",
     "transcribe": "generate",
+    "film": "generate",
     "news": "newsroom",
     "library": "articles",
     "channels": "service",

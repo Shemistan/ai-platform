@@ -89,7 +89,7 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 ## Маршруты
 
 <!-- gate:begin api-routes -->
-Маршрутов: 212. Собрано `python3 tools/api_routes.py` — руками не править.
+Маршрутов: 251. Собрано `python3 tools/api_routes.py` — руками не править.
 
 ### Общие
 
@@ -161,6 +161,52 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 | GET | `/api/channels/serve` | — | JSON | — |
 | POST | `/api/channels/serve/start` | — | JSON | — |
 | POST | `/api/channels/serve/stop` | — | JSON | — |
+
+### `film`
+
+Код: `app/platform/aiplatform/film/service.py`
+
+| Метод | Путь | Тело / query | Ответ | Что делает |
+|---|---|---|---|---|
+| GET | `/api/film/config` | — | JSON | — |
+| GET | `/api/film/heroes` | — | JSON | — |
+| POST | `/api/film/heroes` | — | JSON 201 | — |
+| GET | `/api/film/heroes/{hid}` | — | JSON | — |
+| POST | `/api/film/heroes/{hid}` | — | JSON | — |
+| POST | `/api/film/heroes/{hid}/delete` | — | JSON | — |
+| POST | `/api/film/heroes/{hid}/images` | — | JSON 201 | — |
+| POST | `/api/film/heroes/{hid}/images/generate` | — | JSON 202 | — |
+| POST | `/api/film/heroes/{hid}/images/{iid}/{action}` | — | JSON | `{action}`: main, delete |
+| GET | `/api/film/heroes/{hid}/images/{iid}` | — | — | — |
+| GET | `/api/film/projects` | — | JSON | — |
+| POST | `/api/film/projects` | — | JSON 201 | — |
+| GET | `/api/film/projects/{pid}` | — | JSON | — |
+| POST | `/api/film/projects/{pid}` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/delete` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/music` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/music/delete` | — | JSON | — |
+| GET | `/api/film/projects/{pid}/music` | — | — | — |
+| POST | `/api/film/projects/{pid}/scenes` | — | JSON 201 | — |
+| POST | `/api/film/projects/{pid}/scenes/{sid}` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/scenes/{sid}/delete` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/shots` | — | JSON 201 | — |
+| POST | `/api/film/projects/{pid}/shots/reorder` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/shots/{sid}` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/shots/{sid}/delete` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/shots/{sid}/{action}` | — | JSON, JSON 202 | `{action}`: line, frame, take, retake |
+| GET | `/api/film/projects/{pid}/shots/{sid}/{action}` | — | — | `{action}`: line, frame |
+| POST | `/api/film/projects/{pid}/shots/{sid}/takes/{n}/select` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/shots/{sid}/takes/{n}/archive` | — | JSON | — |
+| GET | `/api/film/projects/{pid}/shots/{sid}/takes/{n}/{key}` | — | — | — |
+| POST | `/api/film/projects/{pid}/{action}` | — | JSON 202 | — |
+| POST | `/api/film/projects/{pid}/parse-script` | — | JSON | — |
+| POST | `/api/film/projects/{pid}/render` | — | JSON 201 | — |
+| GET | `/api/film/projects/{pid}/exports/{n}/{name}` | — | — | — |
+| GET | `/api/film/queue` | — | JSON | — |
+| POST | `/api/film/queue/{action}` | — | JSON | `{action}`: pause, resume |
+| POST | `/api/film/queue/{iid}/cancel` | — | JSON | — |
+| POST | `/api/film/queue/clear` | — | JSON | — |
+| POST | `/api/film/queue/reorder` | — | JSON | — |
 
 ### `library`
 

@@ -63,7 +63,8 @@ def targets(env: dict[str, str]) -> dict[str, list[str]]:
         out[command] = list(photo.mflux_cmd(command))
     for sub in FLUX2_SUBCOMMANDS:
         out[f"flux2-{sub}"] = [*photo.flux2(), sub]
-    out["ltx-2-mlx-generate"] = [*video.ltx_cmd, "generate"]
+    for sub in ("generate", "a2v", "retake"):
+        out[f"ltx-2-mlx-{sub}"] = [*video.ltx_cmd, sub]
     out["pocketai-wan-video"] = list(video.wan_cmd)
     return out
 

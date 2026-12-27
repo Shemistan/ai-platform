@@ -5,7 +5,10 @@
 или пересними снапшоты после обновления пайплайна.
 """
 
+from __future__ import annotations
+
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from aiplatform import contracts
@@ -13,7 +16,7 @@ from aiplatform.photo import flux2, mflux, models, params, upscale
 from aiplatform.photo.params import ValidationError
 from aiplatform.video import ltx, wan
 from aiplatform.video import models as video_models
-from aiplatform.video.timeline import build_spec
+from aiplatform.video.timeline import Retake, build_spec
 
 AVAILABLE = models.resolve(models_dir=Path("/models"), fake=True)
 SRC, MASK = "a" * 32, "b" * 32
@@ -78,6 +81,23 @@ def video_cases():
                 )
                 yield f"ltx-2-mlx-{argv[1]}", argv[2:], f"{model.id} audio={audio}"
 
+        spec = build_spec({"prompt": "-p", "audio_upload_id": "b", "frames": [{"upload_id": "a"}]})
+        argv = ltx.build_argv(
+            ("ltx",),
+            spec,
+            [Path("a.png")],
+            Path("o.mp4"),
+            model="m",
+            gemma="/g",
+            low_ram=True,
+            audio_path=Path("b.wav"),
+        )
+        yield f"ltx-2-mlx-{argv[1]}", argv[2:], model.id
+        part = Retake(Path("source.mp4"), 0.25, 1.75)
+        spec = replace(build_spec({"prompt": "-p"}), retake=part)
+        argv = ltx.build_retake_argv(("ltx",), spec, part.source, Path("o.mp4"), "m", "/g", True)
+        yield f"ltx-2-mlx-{argv[1]}", argv[2:], model.id
+
 
 def upscale_cases():
     spec = upscale.build_spec({"target": "2k"}, "p", 1344, 768, 42)
@@ -108,6 +128,27 @@ class CliContractTest(unittest.TestCase):
 
     def test_video_pipelines(self):
         self.check(video_cases())
+
+    def test_audio_and_retake_inputs(self):
+        cases = {name: argv for name, argv, _ in video_cases()}
+        audio = cases["ltx-2-mlx-a2v"]
+        self.assertEqual(audio[audio.index("--audio") + 1], "b.wav")
+        self.assertEqual(audio[audio.index("--image") + 1 :][:3], ["a.png", "0", "1.0"])
+        self.assertNotIn("--no-audio", audio)
+        part = cases["ltx-2-mlx-retake"]
+        self.assertEqual(part[part.index("--video") + 1], "source.mp4")
+        self.assertEqual(part[part.index("--start") + 1], "0")
+        self.assertEqual(part[part.index("--end") + 1], "6")
+        self.assertNotIn("--frames", part)
+
+    def test_retake_latent_bounds(self):
+        source = Path("source.mp4")
+        spec = replace(build_spec({"prompt": "p"}), num_frames=49, retake=Retake(source, 1.99, 3))
+        argv = ltx.build_retake_argv(("ltx",), spec, source, Path("out.mp4"), "m")
+        self.assertEqual(argv[argv.index("--start") + 1], "5")
+        self.assertEqual(argv[argv.index("--end") + 1], "7")
+        with self.assertRaises(ValueError):
+            ltx.build_retake_argv(("ltx",), replace(spec, num_frames=33), source, Path("out.mp4"), "m")
 
     def test_upscale(self):
         self.check(upscale_cases())
