@@ -137,9 +137,18 @@ class CliContractTest(unittest.TestCase):
         self.assertNotIn("--no-audio", audio)
         part = cases["ltx-2-mlx-retake"]
         self.assertEqual(part[part.index("--video") + 1], "source.mp4")
-        self.assertEqual(part[part.index("--start") + 1], "0.25")
-        self.assertEqual(part[part.index("--end") + 1], "1.75")
+        self.assertEqual(part[part.index("--start") + 1], "0")
+        self.assertEqual(part[part.index("--end") + 1], "6")
         self.assertNotIn("--frames", part)
+
+    def test_retake_latent_bounds(self):
+        source = Path("source.mp4")
+        spec = replace(build_spec({"prompt": "p"}), num_frames=49, retake=Retake(source, 1.99, 3))
+        argv = ltx.build_retake_argv(("ltx",), spec, source, Path("out.mp4"), "m")
+        self.assertEqual(argv[argv.index("--start") + 1], "5")
+        self.assertEqual(argv[argv.index("--end") + 1], "7")
+        with self.assertRaises(ValueError):
+            ltx.build_retake_argv(("ltx",), replace(spec, num_frames=33), source, Path("out.mp4"), "m")
 
     def test_upscale(self):
         self.check(upscale_cases())

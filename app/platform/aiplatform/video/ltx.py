@@ -7,10 +7,11 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
-from aiplatform.video.timeline import FPS, GenerationSpec
+from aiplatform.video.timeline import FPS, MIN_KEYFRAME_GAP, GenerationSpec, max_keyframes
 
 KEYFRAME_STRENGTH = "1.0"
 
@@ -83,13 +84,17 @@ def build_retake_argv(
     gemma: str | None = None,
     low_ram: bool = False,
 ) -> list[str]:
-    """У retake своя шкала времени в секундах, размер и частоту задаёт исходник."""
+    """CLI принимает полуоткрытый интервал латентных кадров. Покрываем отрезок целиком."""
     if spec.retake is None:
         raise ValueError("Не задан отрезок для доработки.")
+    start = math.floor(spec.retake.start_s * spec.fps / MIN_KEYFRAME_GAP)
+    end = min(math.ceil(spec.retake.end_s * spec.fps / MIN_KEYFRAME_GAP), max_keyframes(spec.num_frames))
+    if not 0 <= start < end:
+        raise ValueError("Отрезок для доработки вне дубля.")
     argv = [
         *cmd, "retake", "--distilled", "--model", model, f"--prompt={spec.prompt}",
         "--output", str(output), "--video", str(source), "--seed", str(spec.seed),
-        "--start", str(spec.retake.start_s), "--end", str(spec.retake.end_s),
+        "--start", str(start), "--end", str(end),
         "--no-regen-audio",
     ]  # fmt: skip
     if gemma:

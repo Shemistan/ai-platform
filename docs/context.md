@@ -165,12 +165,12 @@ LLM — ADR 0006, файлы — 0007).
 
 ## Фильм `film/`
 
-Мультфильм или нейрофильм из своих героев и диалогов (PRD-035, ADR 0013): `heroes.py` — общая библиотека героев
-(описание, голос «Аудио», ракурсы); `projects.py` — фильм: сцены → шоты подряд, реплики, кадры, неизменяемые дубли
-(`take.json`), активный дубль, архив, экспорт; `model.py` — правила: длина шота от реплики, длина генерации, промпт
-(стиль + сцена + герои + камера), первый кадр, «устарел» по подписи входов; `director.py` — своя долговечная
-очередь `queue.json` (line → «Аудио», frame → «Фото», take/retake → «Видео» по одной, сверка после рестарта,
-ETA; реплика «в кадре» — LTX `a2v`); `render.py` — 24 кадра/с, concat, реплики, музыка, srt; `script.py` — LLM.
+Мультфильм или нейрофильм (PRD-035, ADR 0013). `heroes.py` — общие герои, голоса и ракурсы. `projects.py` — сцены,
+шоты, реплики, кадры, неизменяемые дубли (`take.json`), выбор дубля, архив и экспорт. `model.py` — длины с подрезкой,
+промпт, подпись входов, продолжение с последнего видимого кадра. `director.py` ведёт очередь `queue.json` (line → «Аудио»,
+frame → «Фото», take/retake → «Видео» по одной, зависимости, сверка после рестарта, ETA, 200 завершённых задач).
+Речь в кадре — LTX `a2v`. `render.py` — 24 кадра/с, concat, реплики и SRT с учётом подрезки a2v, музыка с приглушением,
+`manifest.json`. `script.py` разбирает сценарий через LLM.
 
 ## Фронтенд `aiplatform/static/`
 
@@ -182,7 +182,7 @@ ETA; реплика «в кадре» — LTX `a2v`); `render.py` — 24 кад�
   `tokens.css` (все цвета/размеры), `ui.css` (компоненты), `common.css` (шапка, база).
 - Вкладки: `today/` «Сегодня» (+`core/today.js`), пространства (PRD-033) `generate/`, `newsroom/`, `articles/` (альбом — `core/album.js`, выпуски — `core/releases.js`), `photo/` (+`exif.js`, `geometry.js`), `video/` (+`frames.js`), `audio/`, `avatar/` (+`form.js`), `transcribe/` (+`view.js`), `montage/` (+`plan.js`, `stages.js`, `storyboard.js`,
   `review.js`/`review-ui.js` — панель ревью, `progress.js`/`progress-ui.js` — панель прогресса с SSE и виртуализацией логов),
-  `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
+  `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`, `forms.js`, `queue.js`), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
   `media.js`, `publish.js`, `settings.js`, `fields.js` — поля настроек, общие с «Настройками дайджеста»), `library/` «Статьи», `news/`,
   `channels/`, `updates/`, `settings/` (+`settings/digest/` «Настройки дайджеста», меню «Новости»).
 - Тесты фронта: `app/platform/tests/js/*.test.mjs` (`node --test`, в `make lint`).

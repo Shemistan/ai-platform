@@ -34,8 +34,8 @@ def _parser() -> argparse.ArgumentParser:
         gen.set_defaults(image=[], no_audio=False)
         if name == "retake":
             gen.add_argument("--video", required=True)
-            gen.add_argument("--start", type=float, required=True)
-            gen.add_argument("--end", type=float, required=True)
+            gen.add_argument("--start", type=int, required=True)
+            gen.add_argument("--end", type=int, required=True)
             gen.add_argument("--no-regen-audio", action="store_true")
             continue
         gen.add_argument("--height", "-H", type=int, required=True)
@@ -77,7 +77,8 @@ def _render(args: argparse.Namespace) -> None:
             fh.write(b"\x00\x00\x00\x18ftypmp42" + b"fake-ltx placeholder " * 200)
         return
     if args.command == "retake":
-        tint = f"negate=enable='between(t,{args.start},{args.end})'"
+        fps = 24  # У retake нет флага --frame-rate. Все дубли LTX в «Фильме» — 24 кадра/с.
+        tint = f"negate=enable='gte(t,{args.start * 8 / fps})*lt(t,{args.end * 8 / fps})'"
         cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", args.video, "-vf", tint, "-c:a", "copy", args.output]
         subprocess.run(cmd, check=True)
         return

@@ -1,5 +1,5 @@
 // Библиотека общая для всех фильмов. Первый ракурс — основа для следующих.
-import { api, chip, confirmAction, fill, h, icon, reconcile } from "/ui.js";
+import { api, chip, confirmAction, fill, h, icon, reconcile, toast } from "/ui.js";
 import { button, field, formDialog, uploadButton } from "./forms.js";
 
 const API = "/api/film/heroes";
@@ -61,6 +61,15 @@ export function heroLibrary(config, queue) {
     const base = `/${hero.id}/images`;
     const voice = hero.voice;
     const engine = config.engines.find((e) => e.id === voice.engine);
+    async function remove() {
+      if (!await confirmAction({ title: `Удалить героя «${hero.name}»?`, body: "Все ракурсы героя будут удалены.",
+        confirmLabel: "Удалить", danger: true })) return;
+      try {
+        await save(`/${hero.id}/delete`);
+      } catch (err) {
+        toast(err.message, "danger");
+      }
+    }
     function generate() {
       const prompt = h("textarea", { rows: 4, required: true, value: hero.images.length ? "" : hero.description });
       formDialog("Сгенерировать картинку", "Сгенерировать", [
@@ -78,7 +87,8 @@ export function heroLibrary(config, queue) {
           }, "link btn--danger")));
     }
     return h("section", { class: "panel job" },
-      h("div", { class: "card-head" }, h("h2", {}, hero.name), button("Изменить героя", () => heroForm(config, save, hero))),
+      h("div", { class: "card-head" }, h("h2", {}, hero.name), h("div", { class: "toolbar" },
+        button("Изменить героя", () => heroForm(config, save, hero)), button("Удалить героя", remove, "link btn--danger"))),
       hero.description && h("p", { class: "job-text" }, hero.description),
       h("p", { class: "muted small" }, [engine?.label || voice.engine, voice.voice, voice.speed && `×${voice.speed}`].filter(Boolean).join(" · ")),
       hero.images.length ? h("div", { class: "album-grid" }, hero.images.map(angle)) :

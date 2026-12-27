@@ -1,17 +1,16 @@
 // Вкладка «Фильм»: список, герои и редактор проекта.
 import {
-  $, api, busyClick, chip, confirmAction, countLabel, fill, h, icon, jobProgress, moreMenu, narratorApi,
+  $, api, busyClick, chip, confirmAction, countLabel, fill, h, icon, moreMenu, narratorApi,
   poller, reconcile, safe, seconds, statusChip, toast,
 } from "/ui.js";
-import { button, check, field, formDialog, onEdit, uploadButton } from "./forms.js";
+import { button, check, field, flushEdits, formDialog, onEdit, uploadButton } from "./forms.js";
 import { heroLibrary } from "./heroes.js";
 import { inspector } from "./inspector.js";
 import { activeTake, createPlayer, frameUrl } from "./player.js";
-import { DEFAULT_ZOOM, duration, layout, linePositions, move, sceneGroups, toPixels, toSeconds } from "./timeline.js";
+import { KINDS, active, queueLabel, queuePanel, shouldPoll } from "./queue.js";
+import { DEFAULT_ZOOM, duration, layout, linePositions, move, sceneGroups, selectedShot, toPixels, toSeconds } from "./timeline.js";
 
 const API = "/api/film";
-const KINDS = { line: "Реплика", frame: "Кадр", take: "Дубль", retake: "Доработка" };
-const active = (item) => item.status === "queued" || item.status === "running";
 const aspectSelect = (config, aspect) => h("select", {}, Object.keys(config.aspects).map((value) =>
   h("option", { value, selected: value === aspect }, value)));
 
@@ -53,56 +52,12 @@ async function projectList(config, signal) {
   }
 }
 
-// Пауза, очистка и ETA относятся ко всей очереди, а не только к открытому фильму.
-function queuePanel(refresh) {
-  const summary = h("summary");
-  const list = h("div", { class: "list queue-list" });
-  const pause = button("Пауза", () => change(paused ? "resume" : "pause"));
-  const clear = button("Очистить очередь", async () => {
-    if (await confirmAction({
-      title: "Очистить общую очередь?", confirmLabel: "Очистить", danger: true,
-      body: "Ожидающие задачи всех фильмов и героев будут сняты. Задача в работе продолжится.",
-    })) await change("clear");
-  }, "link btn--danger");
-  const details = h("details", { class: "disclosure grow", ontoggle: () => details.open && refresh() },
-    summary, list, h("div", { class: "toolbar mt-2" }, clear));
-  const node = h("div", { class: "toolbar queue" }, details, pause);
-  let paused = false;
-
-  async function change(action) {
-    await api("POST", `${API}/queue/${action}`, {});
-    refresh();
-  }
-
-  function update(data, label) {
-    paused = data.paused;
-    pause.textContent = paused ? "Продолжить" : "Пауза";
-    const pending = data.items.filter(active);
-    const eta = data.eta_s == null ? "время уточняется" : `осталось около ${seconds(data.eta_s)}`;
-    const failed = data.items.filter((i) => i.status === "failed").length;
-    summary.textContent = ["Общая очередь", countLabel(pending.length, "задача", "задачи", "задач"),
-      paused && "пауза", pending.length > 0 && eta, failed > 0 && `ошибок ${failed}`].filter(Boolean).join(" · ");
-    clear.disabled = !data.items.length;
-    const items = [...pending, ...data.items.filter((i) => !active(i)).reverse()];
-    reconcile(list, items.length ? items.map((item) => {
-      const name = `${label(item)} · ${KINDS[item.kind]}`;
-      return {
-        key: item.id, sig: JSON.stringify([name, item.status, item.progress, item.error]),
-        build: () => h("div", { class: "card" },
-          h("div", { class: "toolbar" }, h("span", { class: "grow" }, name), statusChip(item.status),
-            active(item) && button("Отменить", () => change(`${item.id}/cancel`), "link btn--danger")),
-          item.status === "running" && item.progress && jobProgress(item),
-          item.error && h("p", { class: "job-error" }, item.error)),
-      };
-    }) : [{ key: "empty", sig: "", build: () => h("p", { class: "hint" }, "Задач пока нет.") }]);
-  }
-  return { node, refresh, update };
-}
-
 function projectPanel(project, config, actions, queue) {
-  const save = (data) => actions.post("", data);
-  const title = onEdit(h("input", { type: "text", required: true, value: project.title }), (value) => save({ title: value }));
-  const style = onEdit(h("textarea", { rows: 2, value: project.style, placeholder: "Общий стиль для всех шотов" }), (value) => save({ style: value }));
+  const save = (data, keepalive) => actions.post("", data, keepalive);
+  const title = onEdit(h("input", { type: "text", required: true, value: project.title }),
+    (value, keepalive) => save({ title: value }, keepalive));
+  const style = onEdit(h("textarea", { rows: 2, value: project.style, placeholder: "Общий стиль для всех шотов" }),
+    (value, keepalive) => save({ style: value }, keepalive));
   const badge = h("input", { type: "checkbox", checked: project.ai_badge });
   onEdit(badge, () => save({ ai_badge: badge.checked }));
   const aspect = aspectSelect(config, project.aspect);
@@ -143,25 +98,25 @@ function projectPanel(project, config, actions, queue) {
       button("Сгенерировать всё", () => actions.enqueue("takes-all")), assemble),
     exports, queue.node);
 
-  function update(fresh) {
+  function update(fresh, assembling) {
     removeMusic.hidden = !fresh.music;
-    assemble.disabled = fresh.rendering;
-    assemble.textContent = fresh.rendering ? "Идёт сборка…" : "Собрать фильм";
+    assemble.disabled = assembling || fresh.rendering;
+    assemble.textContent = assemble.disabled ? "Идёт сборка…" : "Собрать фильм";
     exports.hidden = !fresh.exports.length;
     reconcile(exports, [...fresh.exports].reverse().map(({ id, files }) => ({
       key: String(id), sig: id, build: () => h("div", { class: "toolbar" }, h("strong", {}, `Сборка №${id}`),
-        ["film.mp4", "subtitles.srt"].map((name) => h("a", { class: "btn--link", href: `${files[name]}?download=1`, download: name }, name))),
+        Object.keys(files).map((name) => h("a", { class: "btn--link", href: `${files[name]}?download=1`, download: name }, name))),
     })));
   }
   return { node, update };
 }
 
 // Дорожки — одна прокручиваемая полоса. Подписи слева остаются на месте.
-function tracks(heroes, actions) {
+function tracks(actions) {
   let project, selected, spans = [], zoom = DEFAULT_ZOOM;
   const statuses = new Map();
   let drag = null, position = 0, sceneList, signature;
-  const names = new Map(heroes.map((h) => [h.id, h.name]));
+  let names;
   const canvas = h("div", { class: "track-canvas" });
   const viewport = h("div", { class: "track-scroll" }, canvas);
   const playhead = h("div", { class: "playhead" });
@@ -170,6 +125,13 @@ function tracks(heroes, actions) {
     h("div", { class: "track-labels small muted" }, ["Сцены", "Шоты", "Реплики", "Музыка"].map((name) => h("span", {}, name))), viewport);
   const hint = h("p", { class: "empty" }, "Начни с кнопки «Разобрать сценарий» или добавь первый шот вручную через «+ Шот».");
   const scene = h("select", { "aria-label": "Сцена для нового шота", title: "Сцена для нового шота" });
+  const removeScene = button("Удалить сцену", async () => {
+    const item = project.scenes.find((s) => s.id === scene.value);
+    if (!item || !await confirmAction({ title: `Удалить сцену «${item.title}»?`, body: "Шоты останутся в фильме без сцены.",
+      confirmLabel: "Удалить", danger: true })) return;
+    await actions.post(`scenes/${item.id}/delete`);
+  }, "link btn--danger");
+  scene.addEventListener("change", () => (removeScene.disabled = !scene.value));
   const scale = h("input", { type: "range", min: 40, max: 160, step: 4, value: zoom, "aria-label": "Масштаб таймлайна" });
   scale.addEventListener("input", () => {
     zoom = Number(scale.value);
@@ -181,7 +143,7 @@ function tracks(heroes, actions) {
     h("div", { class: "toolbar" },
       h("div", { class: "scene-pick" }, scene),
       button([icon("plus"), "Шот"], () => actions.addShot(scene.value), "secondary"),
-      button([icon("plus"), "Сцена"], () => sceneDialog())),
+      button([icon("plus"), "Сцена"], () => sceneDialog()), removeScene),
     hint, rows);
 
   function sceneDialog(item) {
@@ -191,6 +153,7 @@ function tracks(heroes, actions) {
       [field("Название", title), field("Место действия", location)], async () => {
         const fresh = await actions.post(item ? `scenes/${item.id}` : "scenes", { title: title.value, location: location.value });
         if (!item) scene.value = fresh.scenes.at(-1).id;
+        removeScene.disabled = !scene.value;
       });
   }
 
@@ -249,7 +212,7 @@ function tracks(heroes, actions) {
     const job = statuses.get(shot.id);
     return h("button", {
       type: "button", class: "clip", style: geometry(span), "aria-pressed": String(shot.id === selected),
-      title: [`Шот ${i + 1} · ${shot.duration_s} с`, shot.prompt, stale.length && `Устарело: ${stale.join(", ")}`, job && KINDS[job.kind], job?.error].filter(Boolean).join("\n"),
+      title: [`Шот ${i + 1} · ${+shot.duration_s.toFixed(2)} с`, shot.prompt, stale.length && `Устарело: ${stale.join(", ")}`, job && KINDS[job.kind], job?.error].filter(Boolean).join("\n"),
       onpointerdown: (event) => pointerDown(event, span),
       onpointermove: pointerMove,
       onpointerup: (event) => release(event, true),
@@ -265,7 +228,7 @@ function tracks(heroes, actions) {
     if (drag) return;
     const { shots, scenes } = project;
     // Из-за изменения героя устареть могут и файлы в самом проекте без правки project.json.
-    const sig = JSON.stringify([project.updated_at, selected, zoom, shots.map((s) => [s.stale, s.frame_stale, s.line_stale]),
+    const sig = JSON.stringify([project.updated_at, selected, zoom, [...names], shots.map((s) => [s.stale, s.frame_stale, s.line_stale]),
       Array.from(statuses.values(), (j) => [j.id, j.status])]);
     if (sig === signature) return;
     signature = sig;
@@ -286,12 +249,13 @@ function tracks(heroes, actions) {
         const label = `${names.get(line.hero_id) || "Герой"}: ${line.text}`;
         return h("button", { type: "button", style: geometry({ x, w }), title: label, onclick: () => actions.select(id) }, label);
       })),
-      h("div", { class: "track music" }, project.music && h("span", {}, project.music)),
+      h("div", { class: "track music" }, project.music && h("span", {}, project.music_name || project.music)),
       playhead, marker);
     cursor(position, false);
   }
 
-  function update(fresh, id, items) {
+  function update(fresh, id, items, heroes) {
+    names = new Map(heroes.map((hero) => [hero.id, hero.name]));
     const current = fresh.shots.find((s) => s.id === id);
     const last = project?.shots.find((s) => s.id === selected);
     const sig = JSON.stringify(fresh.scenes);
@@ -301,6 +265,7 @@ function tracks(heroes, actions) {
       fill(scene, h("option", { value: "" }, "Без сцены"), fresh.scenes.map((s) => h("option", { value: s.id, selected: s.id === value }, s.title)));
     }
     if (selected !== id || current?.scene_id !== last?.scene_id) scene.value = current?.scene_id || "";
+    removeScene.disabled = !scene.value;
     project = fresh;
     selected = id;
     // На карточке одна метка: сначала текущая задача, затем ожидающая, иначе последняя завершённая.
@@ -317,14 +282,17 @@ function tracks(heroes, actions) {
 function editor(config, initial, heroes, queue) {
   const base = `${API}/projects/${initial.id}`;
   let project = initial, selected = null, jobs = [], panel = null;
-  let musicUrl, pending = Promise.resolve(), closed = false;
+  let musicUrl, pending = Promise.resolve(), closed = false, assembling = false;
 
   // Записи идут в порядке ввода. Генерация сразу после выхода из поля дождётся его сохранения.
-  function post(path, body = {}) {
+  function post(path, body = {}, keepalive = false) {
     const url = path ? `${base}/${path}` : base;
-    const request = pending.then(() => api("POST", url, body)).then((fresh) => {
+    const send = () => api("POST", url, body, { keepalive });
+    // На pagehide запрос должен уйти до выгрузки страницы.
+    const request = (keepalive ? send() : pending.then(send)).then((fresh) => {
       if (path === "music") musicUrl = `${fresh.music_url}?v=${fresh.updated_at}`;
       show(fresh);
+      if (path.endsWith("/delete")) queue.refresh();
       return fresh;
     });
     pending = request.catch(() => {});
@@ -341,10 +309,23 @@ function editor(config, initial, heroes, queue) {
   async function long(path, body) {
     await pending;
     const first = project.shots.length;
-    const fresh = await api("POST", `${base}/${path}`, body, { timeout: 0 });
-    show(fresh);
-    if (path === "parse-script" && fresh.shots[first]) select(fresh.shots[first].id);
-    if (path === "render") toast("Фильм собран.");
+    if (path === "render") {
+      assembling = true;
+      head.update(project, assembling);
+      queue.refresh();
+    }
+    try {
+      const fresh = await api("POST", `${base}/${path}`, body, { timeout: 0 });
+      show(fresh);
+      if (path === "parse-script" && fresh.shots[first]) select(fresh.shots[first].id);
+      if (path === "render") toast("Фильм собран.");
+    } finally {
+      if (path === "render") {
+        assembling = false;
+        head.update(project, assembling);
+        queue.refresh();
+      }
+    }
   }
 
   async function addShot(scene_id) {
@@ -357,9 +338,9 @@ function editor(config, initial, heroes, queue) {
     select(id);
   });
 
-  const actions = { post, enqueue, long, select, addShot, reorder };
+  const actions = { post, enqueue, long, select, addShot, reorder, pause: () => player.pause() };
   const head = projectPanel(initial, config, actions, queue);
-  const timeline = tracks(heroes, actions);
+  const timeline = tracks(actions);
   const player = createPlayer(timeline.cursor, select);
   const side = h("aside", { class: "inspector" });
   const node = h("div", { class: "film-editor" }, head.node,
@@ -372,29 +353,32 @@ function editor(config, initial, heroes, queue) {
     player.goTo(id);
   }
 
-  function show(fresh, items = jobs) {
+  function show(fresh, items = jobs, cast = heroes) {
     if (closed) return;
     jobs = items;
+    heroes = cast;
     // Запоздавший GET не должен заменить результат правки.
     const previous = project.shots.findIndex((s) => s.id === selected);
     if (fresh.updated_at >= project.updated_at) project = fresh;
-    const shot = project.shots.find((s) => s.id === selected) || project.shots[Math.max(0, Math.min(previous, project.shots.length - 1))];
+    const shot = selectedShot(project.shots, selected, previous);
+    const removed = previous >= 0 && shot?.id !== selected;
     selected = shot?.id;
     if (!project.music_url) musicUrl = null;
     else if (!musicUrl) musicUrl = `${project.music_url}?v=${project.updated_at}`;
-    head.update(project);
-    timeline.update(project, selected, jobs);
-    player.update(project, musicUrl);
+    head.update(project, assembling);
+    timeline.update(project, selected, jobs, heroes);
+    player.update(project, musicUrl, removed ? selected : null);
     side.hidden = !shot;
     if (panel?.id !== selected) {
-      panel = shot ? inspector(shot, config, heroes, actions) : null;
+      panel = shot ? inspector(shot, config, actions) : null;
       fill(side, panel?.node);
     }
-    if (shot) panel.update(project, shot);
+    if (shot) panel.update(project, shot, heroes);
   }
 
   return {
     node, show, close: () => { closed = true; player.pause(); },
+    get assembling() { return assembling; },
     name: (id) => heroes.find((hero) => hero.id === id)?.name,
     number: (id) => project.shots.findIndex((s) => s.id === id) + 1,
   };
@@ -402,32 +386,26 @@ function editor(config, initial, heroes, queue) {
 
 // Сначала читаем очередь, затем результаты: последний опрос после done уже видит готовый файл.
 function watch(config, pid, signal) {
-  let page, heroes, working = true;
+  let page, working = true;
   const queue = queuePanel(() => poll.now());
   const url = pid ? `${API}/projects/${pid}` : `${API}/heroes`;
   const belongs = (i) => pid ? i.project_id === pid : !!i.hero_id;
-  const label = (i) => {
-    if (i.hero_id) return page.name(i.hero_id) || "Герой";
-    if (!belongs(i)) return `Фильм ${i.project_id}`;
-    const n = page.number(i.shot_id);
-    return n ? `Шот ${n}` : "Шот удалён";
-  };
+  const label = (i) => queueLabel(i, page.name(i.hero_id), pid && belongs(i) ? page.number(i.shot_id) : null);
   const poll = poller({
     fast: 2500, slow: Infinity, isActive: () => working,
     async run(signal) {
       const data = await api("GET", `${API}/queue`, undefined, { signal });
       const current = await api("GET", url, undefined, { signal });
-      if (pid && !heroes) heroes = (await api("GET", `${API}/heroes`, undefined, { signal })).heroes;
+      const heroes = pid ? (await api("GET", `${API}/heroes`, undefined, { signal })).heroes : current.heroes;
       if (signal.aborted) return;
       if (!page) {
         page = pid ? editor(config, current, heroes, queue) : heroLibrary(config, queue);
         fill($("film"), page.node);
       }
       const own = data.items.filter(belongs);
-      const jobs = own.filter(active);
-      page.show(current, pid ? own : jobs);
+      page.show(current, pid ? own : own.filter(active), heroes);
       queue.update(data, label);
-      working = !!jobs.length || current.rendering;
+      working = shouldPoll(data.items, own, queue.open, current.rendering || page.assembling);
     },
     onError(err, failures) {
       working = true;
@@ -460,6 +438,10 @@ async function init() {
   $("projects").onclick = () => (location.hash = "#/");
   $("heroes").onclick = () => (location.hash = "#/heroes");
   window.addEventListener("hashchange", safe(() => route(config)));
+  window.addEventListener("pagehide", flushEdits);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushEdits();
+  });
   await route(config);
 }
 

@@ -6,6 +6,8 @@ import copy
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +24,7 @@ QUEUE_SCHEMA = 1
 ACTIVE = ("queued", "running")
 TABS = {"line": "audio", "frame": "photo", "take": "video", "retake": "video"}
 POLL_S = 0.2
+HISTORY_LIMIT = 200
 
 
 def _check(data: dict) -> str | None:
@@ -95,8 +98,28 @@ class Director:
 
     def _save(self) -> None:
         self._writable()
+        finished = [i for i in self._items if i["status"] not in ACTIVE]
+        if len(finished) > HISTORY_LIMIT:
+            finished.sort(key=lambda i: i.get("finished_at") or 0)
+            expired = {i["id"] for i in finished[:-HISTORY_LIMIT]}
+            self._items[:] = [i for i in self._items if i["id"] not in expired]
         atomic_write_json(self.path, schema.stamp(self._state, QUEUE_SCHEMA))
         self._cond.notify_all()
+
+    def _waiting(self, item: dict, takes: set[tuple[str, str]]) -> bool:
+        if item["kind"] != "take" or item["status"] != "queued" or item["job_id"]:
+            return False
+        pid = item["project_id"]
+        try:
+            prior = self.projects.waiting_for(pid, item["shot_id"])
+        except model.Missing:
+            return False
+        # Без задачи-предшественника не ждём: first_frame сразу объяснит, что нужно сделать.
+        return prior is not None and (pid, prior) in takes
+
+    @staticmethod
+    def _active_takes(items: list[dict]) -> set[tuple[str, str]]:
+        return {(i["project_id"], i["shot_id"]) for i in items if i["kind"] == "take" and i["status"] in ACTIVE}
 
     def view(self) -> dict:
         with self._cond:
@@ -105,9 +128,14 @@ class Director:
             stats = copy.deepcopy(self._stats)
         total = 0.0
         known = True
+        titles = {p["id"]: p["title"] for p in self.projects.list()}
+        takes = self._active_takes(items)
         for item in items:
+            item["project_title"] = titles.get(item["project_id"])
             if item["status"] not in ACTIVE:
                 continue
+            if self._waiting(item, takes):
+                item["waiting"] = "Ждёт дубля предыдущего шота"
             if item["status"] == "running" and item["job_id"]:
                 current = self.jobs[item["kind"]].get(item["job_id"])
                 item["progress"] = current.get("progress") if current else None
@@ -129,12 +157,28 @@ class Director:
         with self._cond:
             item = model.find(self._items, item_id, "Элемент очереди")
             if item["status"] in ACTIVE:
-                if item["status"] == "running":
-                    self._cancel.set()
-                if item["job_id"]:
-                    self.jobs[item["kind"]].cancel(item["job_id"])
-                item.update(status="canceled", finished_at=time.time())
+                self._cancel_item(item)
                 self._save()
+
+    def _cancel_item(self, item: dict) -> None:
+        if item["status"] == "running":
+            self._cancel.set()
+        if item["job_id"]:
+            self.jobs[item["kind"]].cancel(item["job_id"])
+        item.update(status="canceled", finished_at=time.time())
+
+    def delete(self, pid: str, sid: str = "") -> dict | None:
+        """Удаление и отмена идут под тем же замком, что постановка и запись результата."""
+        with self._cond:
+            project = self.projects.delete_shot(pid, sid) if sid else self.projects.delete(pid)
+            changed = False
+            for item in self._items:
+                if item["status"] in ACTIVE and item["project_id"] == pid and (not sid or item["shot_id"] == sid):
+                    self._cancel_item(item)
+                    changed = True
+            if changed:
+                self._save()
+            return project
 
     def clear(self) -> None:
         """Очистить список и снять ожидающие задачи. Текущую можно отменить отдельно."""
@@ -162,13 +206,20 @@ class Director:
     def enqueue(
         self, kind: str, pid: str = "", sid: str = "", *, hero_id: str = "", options: dict | None = None
     ) -> list[dict]:
-        options = options or {}
+        with self._cond:
+            self._writable()
+            return self._enqueue(kind, pid, sid, hero_id, options or {})
+
+    def _enqueue(self, kind: str, pid: str, sid: str, hero_id: str, options: dict) -> list[dict]:
+        frame_ids = {}
         if hero_id:
             self.heroes.get(hero_id)
             targets = [""]
         else:
             project = self.projects.get(pid)
             shots = project["shots"]
+            if kind == "frame":
+                frame_ids = {s["id"]: (s["frame"] or {}).get("id", "") for s in shots}
             if sid:
                 shot = model.find(shots, sid)
                 if kind == "line" and not shot["line"]:
@@ -196,40 +247,37 @@ class Director:
                     or (kind == "take" and not shot["active_take"])
                 ]
         added = []
-        with self._cond:
-            self._writable()
-            for target in targets:
-                if (
-                    not sid
-                    and not hero_id
-                    and any(
-                        i["project_id"] == pid
-                        and i["shot_id"] == target
-                        and i["kind"] == kind
-                        and i["status"] in ACTIVE
-                        for i in self._items
-                    )
-                ):
-                    continue
-                item = {
-                    "id": model.new_id(),
-                    "kind": kind,
-                    "project_id": pid,
-                    "shot_id": target,
-                    "hero_id": hero_id,
-                    "options": options,
-                    "status": "queued",
-                    "attempts": 0,
-                    "job_id": "",
-                    "error": None,
-                    "created_at": time.time(),
-                    "started_at": None,
-                    "finished_at": None,
-                }
-                added.append(item)
-                self._items.append(item)
-            self._save()
-            return copy.deepcopy(added)
+        for target in targets:
+            if (
+                not sid
+                and not hero_id
+                and any(
+                    i["project_id"] == pid and i["shot_id"] == target and i["kind"] == kind and i["status"] in ACTIVE
+                    for i in self._items
+                )
+            ):
+                continue
+            item = {
+                "id": model.new_id(),
+                "kind": kind,
+                "project_id": pid,
+                "shot_id": target,
+                "hero_id": hero_id,
+                "options": options,
+                "status": "queued",
+                "attempts": 0,
+                "job_id": "",
+                "error": None,
+                "created_at": time.time(),
+                "started_at": None,
+                "finished_at": None,
+            }
+            if target in frame_ids:
+                item["frame_id"] = frame_ids[target]
+            added.append(item)
+            self._items.append(item)
+        self._save()
+        return copy.deepcopy(added)
 
     def _next(self) -> dict | None:
         if self._state["paused"]:
@@ -239,15 +287,8 @@ class Director:
         for item in waiting:
             if item["job_id"]:
                 return item
-        for item in waiting:
-            if item["kind"] == "take":
-                try:
-                    if not self.projects.take_ready(item["project_id"], item["shot_id"]):
-                        continue
-                except model.Missing:
-                    pass  # удалённый шот завершится ошибкой в общем порядке
-            return item
-        return None
+        takes = self._active_takes(waiting)
+        return next((item for item in waiting if not self._waiting(item, takes)), None)
 
     def _work(self) -> None:
         while not self._stop.is_set():
@@ -257,13 +298,15 @@ class Director:
                         return
                     item = self._next()
                     if not item or runner.stopping():
-                        # Просыпаемся по таймеру только в ожидании выбора предыдущего дубля.
-                        waiting = not self._state["paused"] and any(i["status"] == "queued" for i in self._items)
-                        self._cond.wait(POLL_S if waiting else None)
+                        self._cond.wait()
                         continue
                     self._cancel.clear()
                     item.update(status="running", started_at=time.time())
-                    self._save()
+                    try:
+                        self._save()
+                    except Exception:
+                        item.update(status="queued", started_at=None)
+                        raise
                 self._process(item)
             except Exception as exc:  # ошибка диска или уведомления не должна погасить воркер
                 log.internal_error(exc, task="film")
@@ -283,14 +326,16 @@ class Director:
         with self._cond:
             if self._stop.is_set() or runner.stopping():
                 return  # оставляем running и job_id для восстановления
-            if item["status"] != "canceled":
+            if item["status"] == "canceled":
+                return
+            if item["status"] == "done":
+                stat = self._stats.setdefault(item["kind"], {"count": 0, "seconds": 0.0})
+                stat["count"] += 1
+                stat["seconds"] += item["finished_at"] - item["started_at"]
+            else:
                 item.update(status=status, error=error, finished_at=time.time())
-                if status == "done":
-                    stat = self._stats.setdefault(item["kind"], {"count": 0, "seconds": 0.0})
-                    stat["count"] += 1
-                    stat["seconds"] += item["finished_at"] - item["started_at"]
             self._save()
-            finished = not any(i["status"] in ACTIVE for i in self._items)
+            finished = item["status"] != "canceled" and not any(i["status"] in ACTIVE for i in self._items)
         if finished:
             show = self.ctx.config.settings.load()["notify"]["enabled"]
             self.ctx.notifier.send("Фильм", "Очередь обработана. Проверь результаты генерации.", show=show)
@@ -303,9 +348,9 @@ class Director:
                 job, signature = self._submit(item)
                 with self._cond:
                     item.update(job_id=job["id"], attempts=item["attempts"] + 1, signature=signature)
-                    self._save()
                     if item["status"] == "canceled":
                         jobs.cancel(job["id"])
+                    self._save()
                 recovering = False
             job = jobs.get(item["job_id"])
             if job and job["status"] in ACTIVE:
@@ -314,8 +359,7 @@ class Director:
             if not job:
                 raise model.ValidationError("Задача вкладки больше не доступна.")
             if job["status"] == "done":
-                if not self._cancel.is_set():
-                    self._collect(item, job)
+                self._collect(item, job)
                 return
             # При штатной остановке runner успевает записать canceled, при аварийной — failed при загрузке.
             interrupted = job["status"] == "canceled" or "перезапущен" in (job.get("error") or "")
@@ -324,6 +368,8 @@ class Director:
                     item["job_id"] = ""
                     self._save()
                 continue
+            if job["status"] == "canceled":
+                raise runner.Canceled
             raise model.ValidationError(job.get("error") or "Задачу отменили во вкладке.")
         raise runner.Canceled
 
@@ -395,10 +441,9 @@ class Director:
             payload.update(prompt=options["prompt"], duration_s=take["duration_s"], preset=take["preset"])
             return jobs.submit_retake(replace(timeline.build_spec(payload), retake=part)), take["signature"]
 
-        if shot["continue_previous"] and not model.previous(project, shot):
-            raise model.ValidationError("Первый шот не может продолжать предыдущий. Измени порядок или сними флажок.")
+        first = model.first_frame(self.root, project, shot, heroes)
         limits = jobs.pick(model.VIDEO_MODEL).limits
-        duration = model.gen_duration(shot["duration_s"], limits.durations_s)
+        duration = model.gen_duration(shot["trim_start_s"] + shot["duration_s"], limits.durations_s)
         payload["duration_s"] = duration
         if line and line["on_camera"]:
             if not shot["audio"] or shot["line_stale"]:
@@ -409,10 +454,23 @@ class Director:
                     folder / "lines" / f"{sid}.mp3", wav, duration
                 )
                 payload["audio_upload_id"] = self.ctx.uploads.save(wav.read_bytes(), (AUDIO,))
-        first = model.first_frame(self.root, project, shot, heroes)
-        if first:
+        if isinstance(first, tuple):
+            with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                image = Path(temp) / "first.png"
+                Renderer(self.ctx.config.ffmpeg, self._cancel).frame_at(*first, image)
+                payload["frames"] = [{"upload_id": self.ctx.uploads.save(image.read_bytes())}]
+        elif first:
             payload["frames"] = [{"upload_id": self.ctx.uploads.save(first.read_bytes())}]
         return jobs.create(payload), signature
+
+    @contextmanager
+    def _collecting(self, item: dict) -> Iterator[None]:
+        # ffmpeg и ffprobe уже отработали. Отмена может выиграть только до записи в проект.
+        with self._cond:
+            if self._cancel.is_set() or item["status"] == "canceled":
+                raise runner.Canceled
+            yield
+            item.update(status="done", finished_at=time.time())
 
     def _collect(self, item: dict, job: dict) -> None:
         pid, sid, kind = item["project_id"], item["shot_id"], item["kind"]
@@ -431,11 +489,15 @@ class Director:
             seconds = media.duration(source, self.ctx.config.ffmpeg)
             if not seconds:
                 raise model.ValidationError("Не удалось измерить длину реплики. Проверь ffprobe.")
-            self.projects.put_line(pid, sid, source, seconds, sig, jid)
+            with self._collecting(item):
+                self.projects.put_line(pid, sid, source, seconds, sig, jid)
         elif item["hero_id"]:
-            self.heroes.add_image(item["hero_id"], source, jid)
+            with self._collecting(item):
+                self.heroes.add_image(item["hero_id"], source, jid)
         elif kind == "frame":
-            self.projects.put_frame(pid, sid, source, sig, jid)
+            with self._collecting(item):
+                if not self.projects.put_frame(pid, sid, source, sig, jid, expected_id=item.get("frame_id", "")):
+                    item["note"] = "кадр уже заменён вручную"
         else:
             meta = {k: job[k] for k in ("mode", "seed", "prompt", "model", "duration_s", "preset")}
             meta.update(job_id=jid, signature=sig, created_at=time.time())
@@ -444,5 +506,5 @@ class Director:
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 prepared = Path(temp) / "take"
                 Renderer(self.ctx.config.ffmpeg, self._cancel).prepare_take(source, prepared)
-                if not self._cancel.is_set():
+                with self._collecting(item):
                     self.projects.add_take(pid, sid, prepared, meta)

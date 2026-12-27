@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from aiplatform.studio.cache import entry_id
-from aiplatform.video.timeline import LTX, PRESETS, ValidationError
+from aiplatform.video.timeline import FPS, LTX, PRESETS, ValidationError
 
 ASPECTS = {"16:9": "landscape-m", "9:16": "portrait-m"}
 CAMERAS = ("static camera", "slow dolly in", "slow dolly out", "pan left", "pan right", "tracking shot")
@@ -59,7 +59,12 @@ def gen_duration(target: float, durations_s: tuple[int, ...] = LTX.durations_s) 
 def line_duration(seconds: float) -> float:
     if not 0 < seconds <= 7.7:
         raise ValidationError("Реплика должна длиться до 7,7 с. Разбей шот на несколько.")
-    return max(2.0, seconds + 2 * LINE_OFFSET)
+    return round(max(2.0, seconds + 2 * LINE_OFFSET), 3)  # без хвоста 2.6999999…
+
+
+def check_trim(trim: float, duration: float) -> None:
+    if trim + duration > max(LTX.durations_s):
+        raise ValidationError("Подрезка и длина шота вместе не должны превышать 8 с. Уменьши подрезку или длину.")
 
 
 def settings(data: dict, old: dict) -> dict:
@@ -93,9 +98,13 @@ def shot(data: dict, old: dict, project: dict, heroes: dict) -> dict:
     if scene_id and not any(s["id"] == scene_id for s in project["scenes"]):
         raise ValidationError("Выбери сцену этого фильма.")
     ids = values.get("hero_ids", [])
+    if "hero_ids" not in data:
+        ids = [hid for hid in ids if hid in heroes]
     if not isinstance(ids, list) or not all(isinstance(k, str) and k in heroes for k in ids):
         raise ValidationError("Выбери героев из библиотеки.")
     line = values.get("line")
+    if "line" not in data and line and line["hero_id"] not in heroes:
+        line = None
     if line is not None:
         if not isinstance(line, dict):
             raise ValidationError("Для реплики укажи героя и текст.")
@@ -113,6 +122,10 @@ def shot(data: dict, old: dict, project: dict, heroes: dict) -> dict:
     if not line or not before or any(line[k] != before[k] for k in ("text", "hero_id")):
         audio = None
     seconds = number(values.get("duration_s", 4), 1, 8, "Длина шота в секундах")
+    if audio:
+        seconds = line_duration(audio["duration_s"])
+    trim = number(values.get("trim_start_s", 0), 0, 8, "Подрезка в секундах")
+    check_trim(trim, seconds)
     seed = values.get("seed")
     if seed is not None and (type(seed) is not int or not 0 <= seed < 2**31):
         raise ValidationError("Seed — целое число от 0 до 2147483647 или пусто.")
@@ -123,9 +136,9 @@ def shot(data: dict, old: dict, project: dict, heroes: dict) -> dict:
         "hero_ids": list(dict.fromkeys(ids)),
         "line": line,
         "audio": audio,
-        "duration_s": line_duration(audio["duration_s"]) if audio else seconds,
+        "duration_s": seconds,
         "continue_previous": flag(values.get("continue_previous", False)),
-        "trim_start_s": number(values.get("trim_start_s", 0), 0, 8, "Подрезка в секундах"),
+        "trim_start_s": trim,
         "seed": seed,
     }
 
@@ -150,17 +163,40 @@ def previous(project: dict, shot: dict) -> dict | None:
     raise Missing("Шот не найден.")
 
 
+def speech_synced(shot: dict, take: dict) -> bool:
+    """Губы дубля стоят под репликой (a2v): retake сохраняет звук исходника — смотрим вглубь по take_id."""
+    seen = set()
+    while take and take["id"] not in seen:
+        if take.get("mode") == "a2v":
+            return True
+        if take.get("mode") != "retake":
+            return False
+        seen.add(take["id"])
+        take = next((t for t in shot["takes"] if t["id"] == take.get("take_id")), None)
+    return False
+
+
 def take_dir(folder: Path, shot: dict, n: int) -> Path:
     return folder / "shots" / shot["id"] / "takes" / str(n)
 
 
-def first_frame(root: Path, project: dict, shot: dict, heroes: dict) -> Path | None:
-    """Пути следуют по данным проекта, к диску обращается только вызывающий код."""
+def continuation(project: dict, shot: dict) -> dict | None:
+    return previous(project, shot) if shot["continue_previous"] and not shot["frame"] else None
+
+
+def first_frame(root: Path, project: dict, shot: dict, heroes: dict) -> Path | tuple[Path, float] | None:
+    """Картинка или видео с позицией последнего видимого кадра. К диску обращается вызывающий код."""
     folder = root / "projects" / project["id"]
     if shot["frame"]:
         return folder / "frames" / f"{shot['id']}.png"
-    if shot["continue_previous"] and (prior := previous(project, shot)) and prior["active_take"]:
-        return take_dir(folder, prior, prior["active_take"]) / "last.png"
+    if shot["continue_previous"]:
+        prior = previous(project, shot)
+        if not prior:
+            raise ValidationError("Первый шот не может продолжать предыдущий. Измени порядок или сними флажок.")
+        if not prior["active_take"]:
+            raise ValidationError("Предыдущий шот без дубля — сгенерируй его сначала")
+        source = take_dir(folder, prior, prior["active_take"]) / "video.mp4"
+        return source, prior["trim_start_s"] + prior["duration_s"] - 1 / FPS
     if shot["hero_ids"]:
         hid = shot["hero_ids"][0]
         images = heroes.get(hid, {}).get("images")
@@ -190,14 +226,14 @@ def signature(kind: str, project: dict, shot: dict, heroes: dict) -> str:
     )
     if kind == "frame":
         return frame
-    prior = previous(project, shot) if shot["continue_previous"] else None
+    prior = continuation(project, shot)
     return entry_id(
         "take",
         visual=frame,
         frame=shot["frame"],
         duration=shot["duration_s"],
         audio=shot["audio"] if line and line["on_camera"] else None,
-        previous=(prior["id"], prior["active_take"]) if prior else None,
+        previous=(prior["id"], prior["active_take"], prior["trim_start_s"], prior["duration_s"]) if prior else None,
     )
 
 
@@ -211,4 +247,4 @@ def mark_stale(project: dict, heroes: dict) -> None:
         for take in shot["takes"]:
             take["stale"] = take["signature"] != current
         active = shot["active_take"]
-        shot["stale"] = bool(active and find(shot["takes"], active, "Дубль")["stale"])
+        shot["stale"] = any(t["id"] == active and t["stale"] for t in shot["takes"])

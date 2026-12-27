@@ -6,6 +6,12 @@ export const toSeconds = (pixels, zoom = DEFAULT_ZOOM) => pixels / zoom;
 
 const time = (value) => Math.round(value * 1e6) / 1e6;
 export const duration = (shots) => time(shots.reduce((sum, s) => sum + s.duration_s, 0));
+export const activeTake = (shot) => shot.takes?.find((t) => t.id === shot.active_take);
+export const lineOffset = (shot) => LINE_OFFSET - (activeTake(shot)?.mode === "a2v" ? shot.trim_start_s : 0);
+
+export function selectedShot(shots, id, previousIndex) {
+  return shots.find((s) => s.id === id) || shots[Math.max(0, Math.min(previousIndex, shots.length - 1))];
+}
 
 // Округляем границы, а не ширины: последний пиксель всегда на конце фильма.
 export function layout(shots, zoom = DEFAULT_ZOOM) {
@@ -36,8 +42,10 @@ export function linePositions(shots, zoom = DEFAULT_ZOOM) {
   const spans = layout(shots, zoom);
   return shots.flatMap((shot, i) => {
     if (!shot.line) return [];
-    const start_s = time(spans[i].start_s + LINE_OFFSET);
-    const end_s = time(start_s + (shot.audio?.duration_s ?? shot.duration_s - 2 * LINE_OFFSET));
+    const offset = shot.audio ? lineOffset(shot) : LINE_OFFSET;
+    const start_s = time(spans[i].start_s + Math.max(0, offset));
+    const end_s = time(spans[i].start_s + offset + (shot.audio?.duration_s ?? shot.duration_s - 2 * LINE_OFFSET));
+    if (end_s <= start_s) return [];
     const x = toPixels(start_s, zoom);
     return [{ id: shot.id, line: shot.line, start_s, end_s, x, w: toPixels(end_s, zoom) - x }];
   });

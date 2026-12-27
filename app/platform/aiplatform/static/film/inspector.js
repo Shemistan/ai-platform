@@ -15,10 +15,11 @@ function retake(take, enqueue) {
   ], () => enqueue("retake", { start_s: Number(start.value), end_s: Number(end.value), prompt: prompt.value }));
 }
 
-function takeCard(take, active, post) {
+function takeCard(take, active, post, pause) {
   const path = `takes/${take.id}`;
   const title = `Дубль №${take.id}`;
   function preview() {
+    pause();
     const video = h("video", { src: take.video_url, controls: true, autoplay: true, playsinline: true });
     const { dialog } = modal(title, video);
     dialog.addEventListener("close", () => video.pause());
@@ -34,6 +35,11 @@ function takeCard(take, active, post) {
       button(take.archived ? "Вернуть" : "В архив", () => post(`${path}/archive`, { archived: !take.archived }))));
 }
 
+export function cameraPatch(choice, custom) {
+  if (choice !== "custom") return { camera: choice };
+  return custom.trim() ? { camera: custom.trim() } : null;
+}
+
 function cameraField(shot, cameras, save) {
   const custom = h("input", { type: "text", value: cameras.includes(shot.camera) ? "" : shot.camera, placeholder: "Движение камеры" });
   const select = h("select", {},
@@ -46,8 +52,12 @@ function cameraField(shot, cameras, save) {
     phrase.hidden = select.value !== "custom";
     if (!phrase.hidden) custom.focus();
   });
-  onEdit(select, (value) => save({ camera: value === "custom" ? custom.value : value }));
-  onEdit(custom, (camera) => save({ camera }));
+  function update(_, keepalive) {
+    const patch = cameraPatch(select.value, custom.value);
+    if (patch) return save(patch, keepalive);
+  }
+  onEdit(select, update);
+  onEdit(custom, update);
   return h("div", { class: "list" }, field("Камера", select), phrase);
 }
 
@@ -57,26 +67,27 @@ function fromPhoto(post) {
     () => post("frame", { job_id: job.value.trim() }));
 }
 
-export function inspector(shot, config, heroes, actions) {
+export function inspector(shot, config, actions) {
   const path = `shots/${shot.id}`;
   const post = (action, data) => actions.post(`${path}/${action}`, data);
-  const save = (patch) => actions.post(path, patch);
+  const save = (patch, keepalive) => actions.post(path, patch, keepalive);
   const enqueue = (action, data) => actions.enqueue(`${path}/${action}`, data);
   const title = h("h2");
   const scene = onEdit(h("select"), (scene_id) => save({ scene_id }));
-  const prompt = onEdit(h("textarea", { rows: 3, value: shot.prompt }), (value) => save({ prompt: value }));
+  const prompt = onEdit(h("textarea", { rows: 3, value: shot.prompt }), (value, keepalive) => save({ prompt: value }, keepalive));
   const camera = cameraField(shot, config.cameras, save);
   // Порядок важен: генератор берёт картинку первого выбранного героя.
   const chosen = new Set(shot.hero_ids);
-  const cast = heroes.map((hero) => {
-    const input = h("input", { type: "checkbox", value: hero.id, checked: shot.hero_ids.includes(hero.id) });
+  const cast = h("div", { class: "toolbar" });
+  function heroCheck(hero) {
+    const input = h("input", { type: "checkbox", value: hero.id, checked: chosen.has(hero.id) });
     onEdit(input, () => {
       if (input.checked) chosen.add(hero.id);
       else chosen.delete(hero.id);
       return save({ hero_ids: [...chosen] });
     });
-    return input;
-  });
+    return check(hero.name, input);
+  }
   const heroLink = h("a", { class: "btn--link", href: "#/heroes" }, "Создать героя");
   const previous = h("input", { type: "checkbox", checked: shot.continue_previous });
   onEdit(previous, () => save({ continue_previous: previous.checked }));
@@ -85,17 +96,32 @@ export function inspector(shot, config, heroes, actions) {
   const seed = h("input", { type: "number", min: 0, max: 2147483647, step: 1, value: shot.seed ?? "", placeholder: "Случайный" });
   onEdit(seed, (value) => save({ seed: value === "" ? null : Number(value) }));
 
-  const speaker = h("select", {}, heroes.map((hero) =>
-    h("option", { value: hero.id, selected: hero.id === (shot.line?.hero_id || shot.hero_ids[0]) }, hero.name)));
+  const speaker = h("select");
   const text = h("textarea", { rows: 2, value: shot.line?.text || "", placeholder: "Оставь пустым для шота без реплики" });
   const onCamera = h("input", { type: "checkbox", checked: shot.line?.on_camera ?? true });
   const voice = button("Озвучить", () => enqueue("line"), "secondary", !text.value.trim());
   text.addEventListener("input", () => (voice.disabled = !text.value.trim()));
-  function saveLine() {
+  function saveLine(_, keepalive) {
     const line = text.value.trim() ? { hero_id: speaker.value, text: text.value, on_camera: onCamera.checked } : null;
-    return save({ line });
+    return save({ line }, keepalive);
   }
   for (const input of [speaker, text, onCamera]) onEdit(input, saveLine);
+  const dialogue = h("div", { class: "list" }, field("Кто говорит", speaker), field("Текст", text),
+    check("Говорит в кадре", onCamera));
+  const noHeroes = h("p", { class: "hint" }, "Создай героя, чтобы добавить реплику.");
+  const voiceBar = h("div", { class: "toolbar" }, voice);
+  let heroList;
+  function updateHeroes(heroes) {
+    const signature = JSON.stringify(heroes.map((hero) => [hero.id, hero.name]));
+    if (signature === heroList) return;
+    heroList = signature;
+    const selected = speaker.value || current.line?.hero_id || current.hero_ids[0];
+    for (const id of chosen) if (!heroes.some((hero) => hero.id === id)) chosen.delete(id);
+    fill(cast, heroes.length ? heroes.map(heroCheck) : heroLink);
+    fill(speaker, heroes.map((hero) => h("option", { value: hero.id, selected: hero.id === selected }, hero.name)));
+    dialogue.hidden = voiceBar.hidden = !heroes.length;
+    noHeroes.hidden = !!heroes.length;
+  }
 
   const sound = h("div");
   const frame = h("div");
@@ -114,14 +140,10 @@ export function inspector(shot, config, heroes, actions) {
     h("section", { class: "panel job" },
       h("div", { class: "card-head" }, title, remove),
       field("Сцена", scene), field("Действие", prompt), camera,
-      h("fieldset", {}, h("legend", { class: "field-label" }, "Герои в кадре"),
-        h("div", { class: "toolbar" }, cast.length ? cast.map((input, i) => check(heroes[i].name, input)) : heroLink)),
+      h("fieldset", {}, h("legend", { class: "field-label" }, "Герои в кадре"), cast),
       check("Продолжить предыдущий шот", previous),
       h("div", { class: "shot-numbers" }, field("Длина, с", length), field("Подрезка, с", trim), field("Seed", seed)), warning),
-    h("section", { class: "panel job" }, h("h3", {}, "Реплика"),
-      heroes.length ? [field("Кто говорит", speaker), field("Текст", text), check("Говорит в кадре", onCamera)] :
-        h("p", { class: "hint" }, "Создай героя, чтобы добавить реплику."),
-      sound, heroes.length > 0 && h("div", { class: "toolbar" }, voice)),
+    h("section", { class: "panel job" }, h("h3", {}, "Реплика"), dialogue, noHeroes, sound, voiceBar),
     h("section", { class: "panel job" }, h("h3", {}, "Кадр"), frame,
       h("div", { class: "toolbar" }, button("Сгенерировать кадр", () => enqueue("frame"), "secondary"),
         uploadButton("Загрузить кадр", config, (data) => post("frame", data)), button("Взять из «Фото»", () => fromPhoto(post)))),
@@ -132,13 +154,14 @@ export function inspector(shot, config, heroes, actions) {
     const visible = current.takes.filter((t) => archived.checked || !t.archived);
     reconcile(takes, visible.map((take) => {
       const active = take.id === current.active_take;
-      return { key: String(take.id), sig: JSON.stringify([take, active]), build: () => takeCard(take, active, post) };
+      return { key: String(take.id), sig: JSON.stringify([take, active]), build: () => takeCard(take, active, post, actions.pause) };
     }));
   }
   archived.addEventListener("change", renderTakes);
 
   let sceneList;
-  function update(project, fresh) {
+  function update(project, fresh, heroes) {
+    updateHeroes(heroes);
     title.textContent = `Шот ${project.shots.indexOf(fresh) + 1}`;
     const signature = JSON.stringify(project.scenes);
     if (sceneList !== signature) {

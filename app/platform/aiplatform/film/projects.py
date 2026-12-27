@@ -97,21 +97,29 @@ class Projects:
             )
             if not data or data["id"] != path.parent.name:
                 continue
+            data.setdefault("music_name", data["music"])
             for shot in data["shots"]:
                 takes = []
+                unreadable = []
                 for ref in shot["takes"]:
                     folder = model.take_dir(path.parent, shot, ref["id"])
-                    take, _ = schema.load_record(
-                        folder / "take.json",
-                        TAKE_SCHEMA,
-                        check=TAKE_FIELDS,
-                        problems=self.load_problems,
-                        label=f"Дубль {ref['id']} шота {shot['id']}",
-                    )
+                    try:
+                        take, _ = schema.load_record(
+                            folder / "take.json",
+                            TAKE_SCHEMA,
+                            check=TAKE_FIELDS,
+                            problems=self.load_problems,
+                            label=f"Дубль {ref['id']} шота {shot['id']}",
+                            raise_unreadable=True,
+                        )
+                    except (OSError, schema.TooNew):
+                        unreadable.append(ref)
+                        continue
                     if take and take["id"] == ref["id"]:
                         takes.append(take | {"archived": ref["archived"]})
                 shot["takes"] = takes
-                if not any(t["id"] == shot["active_take"] and not t["archived"] for t in takes):
+                shot["_unreadable"] = unreadable
+                if not any(t["id"] == shot["active_take"] and not t["archived"] for t in takes + unreadable):
                     shot["active_take"] = None
             self._items[data["id"]] = data
 
@@ -131,18 +139,18 @@ class Projects:
         with self._lock:
             project = copy.deepcopy(self._item(pid))
             project["rendering"] = pid in self._rendering
+        for shot in project["shots"]:
+            shot.pop("_unreadable", None)
         model.mark_stale(project, self.heroes.snapshot())
         return project
 
-    def take_ready(self, pid: str, sid: str) -> bool:
+    def waiting_for(self, pid: str, sid: str) -> str | None:
         """Проверка зависимости без копирования проекта и расчёта подписей всех шотов."""
         with self._lock:
             project = self._item(pid)
             shot = model.find(project["shots"], sid)
-            if not shot["continue_previous"]:
-                return True
-            prior = model.previous(project, shot)
-            return prior is None or prior["active_take"] is not None
+            prior = model.continuation(project, shot)
+            return prior["id"] if prior and prior["active_take"] is None else None
 
     def _save(self, project: dict) -> None:
         pid = project["id"]
@@ -151,6 +159,7 @@ class Projects:
         record = copy.deepcopy(project)
         for shot in record["shots"]:
             shot["takes"] = [{"id": t["id"], "archived": t["archived"]} for t in shot["takes"]]
+            shot["takes"].extend(shot.pop("_unreadable", []))
         atomic_write_json(self.root / pid / "project.json", schema.stamp(record, PROJECT_SCHEMA))
         self._items[pid] = project
 
@@ -163,7 +172,8 @@ class Projects:
 
     def create(self, data: dict) -> dict:
         pid = model.new_id()
-        project = {"id": pid, "music": None, "scenes": [], "shots": [], "exports": [], **model.settings(data, {})}
+        project = {"id": pid, "music": None, "music_name": None, "scenes": [], "shots": [], "exports": []}
+        project.update(model.settings(data, {}))
         with self._lock:
             self._save(schema.stamp(project, PROJECT_SCHEMA))
         return self.get(pid)
@@ -181,12 +191,24 @@ class Projects:
             shutil.rmtree(self.root / pid)
             del self._items[pid]
 
-    def music(self, pid: str, source: Path | None) -> dict:
+    def delete_hero(self, hid: str) -> None:
+        with self._lock:
+            titles = [
+                p["title"]
+                for p in self._items.values()
+                if any(hid in s["hero_ids"] or (s["line"] and s["line"]["hero_id"] == hid) for s in p["shots"])
+            ]
+            if titles:
+                raise model.ValidationError("Герой используется в фильмах: " + ", ".join(sorted(titles)))
+            self.heroes.delete(hid)
+
+    def music(self, pid: str, source: Path | None, name: str = "") -> dict:
         with self.edit(pid) as project:
             if source is not None and source.suffix[1:] not in AUDIO_MIME:
                 raise model.ValidationError("Загрузи музыку в формате MP3, WAV или M4A.")
             old = project["music"]
             project["music"] = f"music{source.suffix}" if source else None
+            project["music_name"] = (model.text(name, "Имя файла") or source.name) if source else None
             if source:
                 place(source, self.root / pid / project["music"])
         if old and old != project["music"]:
@@ -266,16 +288,26 @@ class Projects:
             shot = model.find(project["shots"], sid)
             if signature != model.signature("line", project, shot, self.heroes.snapshot()):
                 raise model.ValidationError("Текст или голос изменился. Озвучь реплику ещё раз.")
+            model.check_trim(shot["trim_start_s"], duration)
             place(source, self.root / pid / "lines" / f"{sid}.mp3")
             shot["audio"] = {"signature": signature, "job_id": job_id, "duration_s": seconds}
             shot["duration_s"] = duration
 
-    def put_frame(self, pid: str, sid: str, source: Path, signature: str = "", job_id: str = "") -> None:
-        with self.edit(pid) as project:
+    def put_frame(
+        self, pid: str, sid: str, source: Path, signature: str = "", job_id: str = "", *, expected_id: str | None = None
+    ) -> bool:
+        with self._lock:
+            project = copy.deepcopy(self._item(pid))
             shot = model.find(project["shots"], sid)
+            current = (shot["frame"] or {}).get("id", "")
+            if expected_id is not None and current != expected_id:
+                return current == job_id  # повторный сбор после рестарта
             signature = signature or model.signature("frame", project, shot, self.heroes.snapshot())
             place(source, self.root / pid / "frames" / f"{sid}.png")
-            shot["frame"] = {"signature": signature, "job_id": job_id, "id": job_id or model.new_id()}
+            frame_id = job_id if expected_id is not None else model.new_id()
+            shot["frame"] = {"signature": signature, "job_id": job_id, "id": frame_id}
+            self._save(project)
+            return True
 
     def add_take(self, pid: str, sid: str, prepared: Path, meta: dict) -> None:
         """Видео, миниатюра и последний кадр уже готовы. Повтор после сбоя не добавит тот же дубль."""
@@ -285,7 +317,8 @@ class Projects:
                 return
             parent = model.take_dir(self.root / pid, shot, 1).parent
             parent.mkdir(parents=True, exist_ok=True)
-            n = max((int(p.name) for p in parent.iterdir() if p.name.isdecimal()), default=0) + 1
+            reserved = [ref["id"] for ref in shot.get("_unreadable", [])]
+            n = max([int(p.name) for p in parent.iterdir() if p.name.isdecimal()] + reserved, default=0) + 1
             take = schema.stamp(meta | {"id": n}, TAKE_SCHEMA)
             atomic_write_json(prepared / "take.json", take)
             prepared.rename(parent / str(n))

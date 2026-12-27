@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadStatic } from "./load.mjs";
 
-const { duration, layout, linePositions, move, sceneGroups, shotAt, toPixels, toSeconds } = await loadStatic("film/timeline.js");
+const { duration, layout, lineOffset, linePositions, move, sceneGroups, selectedShot, shotAt, toPixels, toSeconds } =
+  await loadStatic("film/timeline.js");
+const { cameraPatch } = await loadStatic("film/inspector.js");
+const { queueLabel, queuedIds, shouldPoll } = await loadStatic("film/queue.js");
+const { musicVolume } = await loadStatic("film/player.js");
+const { flushEdits, onEdit } = await loadStatic("film/forms.js");
 
 const shots = [
   { id: "a", duration_s: 1.1, scene_id: "park" },
@@ -78,4 +83,59 @@ test("правая граница принадлежит следующему ш
   assert.equal(shotAt(spans, 3.3).id, "c");
   assert.equal(shotAt(spans, duration(shots)), null);
   assert.equal(shotAt([], 0), null);
+});
+
+test("подрезка двигает речь только у активного a2v, лишнее начало не видно на дорожке", () => {
+  const shot = { ...shots[1], active_take: 1, trim_start_s: 0.5, takes: [{ id: 1, mode: "a2v" }, { id: 2, mode: "generate" }] };
+  assert.equal(lineOffset(shot), -0.35);
+  assert.deepEqual(linePositions([shots[0], shot], 100)[0],
+    { id: "b", line: shot.line, start_s: 1.1, end_s: 2.65, x: 110, w: 155 });
+  assert.equal(linePositions([{ ...shot, trim_start_s: 0.05 }])[0].start_s, 0.1);
+  assert.deepEqual(linePositions([{ ...shot, trim_start_s: 2.1 }]), []);
+  assert.equal(lineOffset({ ...shot, active_take: 2 }), 0.15);
+  assert.equal(musicVolume(true), 0.12);
+  assert.equal(musicVolume(false), 0.35);
+});
+
+test("после удаления остаёмся на соседе, у правого края — на предыдущем", () => {
+  assert.equal(selectedShot(shots, "b", 0).id, "b");
+  assert.equal(selectedShot(shots, "deleted", 2).id, "c");
+  assert.equal(selectedShot(shots, "deleted", 4).id, "d");
+  assert.equal(selectedShot([], "deleted", 0), undefined);
+});
+
+test("общая очередь опрашивается, пока раскрыта, сборка и свои задачи — всегда", () => {
+  const own = [{ id: "done", status: "done" }];
+  const pending = [{ id: "a", status: "queued" }, { id: "b", status: "running" }, { id: "c", status: "queued" }];
+  const all = [...own, ...pending];
+  assert.equal(shouldPoll(all, own, false, false), false);
+  assert.equal(shouldPoll(all, own, true, false), true);
+  assert.equal(shouldPoll(all, pending, false, false), true);
+  assert.equal(shouldPoll([], [], false, true), true);
+  assert.equal(shouldPoll(own, own, true, false), false);
+  assert.deepEqual(move(queuedIds(all), "c", 0), ["c", "a"]);
+  assert.equal(queueLabel({ project_title: "Лес" }, null, 2), "Лес · Шот 2");
+  assert.equal(queueLabel({ project_title: "Луг" }, null, null), "Луг");
+  assert.equal(queueLabel({ hero_id: "fox" }, "Лис", null), "Лис");
+});
+
+test("пустой свой вариант не стирает камеру, пункт «Без указания» стирает", () => {
+  assert.equal(cameraPatch("custom", ""), null);
+  assert.equal(cameraPatch("custom", "  "), null);
+  assert.deepEqual(cameraPatch("custom", "Вперёд"), { camera: "Вперёд" });
+  assert.deepEqual(cameraPatch("", "Вперёд"), { camera: "" });
+  assert.deepEqual(cameraPatch("pan left", ""), { camera: "pan left" });
+});
+
+test("скрытие страницы отправляет последнюю правку один раз с keepalive", () => {
+  const input = Object.assign(new EventTarget(), { type: "text", value: "А", reportValidity: () => true });
+  const writes = [];
+  onEdit(input, (value, keepalive) => writes.push([value, keepalive]));
+  input.dispatchEvent(new Event("input"));
+  input.value = "АБ";
+  input.dispatchEvent(new Event("input"));
+  flushEdits();
+  flushEdits();
+  input.dispatchEvent(new Event("blur"));
+  assert.deepEqual(writes, [["АБ", true]]);
 });

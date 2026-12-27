@@ -48,16 +48,19 @@ class Renderer:
         args = ["-i", str(source), "-frames:v", "1"]
         if size:
             w, h = size
-            args += [
-                "-vf",
-                f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
-            ]
+            args += ["-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"]
         self.run([*args, str(target)])
+
+    def frame_at(self, source: Path, seconds: float, target: Path) -> None:
+        self.run(["-ss", str(seconds), "-i", str(source), "-frames:v", "1", str(target)])
+        if not target.is_file():
+            raise ValidationError("Не удалось извлечь последний видимый кадр. Проверь длину предыдущего дубля.")
 
     def padded_line(self, source: Path, target: Path, duration: int) -> None:
         delay = round(model.LINE_OFFSET * 1000)
+        length = duration + 1 / FPS + 0.05  # У LTX на один кадр больше, плюс запас на округление.
         self.run(
-            ["-i", str(source), "-af", f"adelay={delay}:all=1,apad", "-t", str(duration), "-ar", "48000", str(target)]
+            ["-i", str(source), "-af", f"adelay={delay}:all=1,apad", "-t", str(length), "-ar", "48000", str(target)]
         )
 
     def prepare_take(self, source: Path, folder: Path) -> None:
@@ -91,7 +94,8 @@ class Renderer:
         voices = "[silence]"
         for i, cue in enumerate(cues, 1):
             args += ["-i", str(work / f"{cue['id']}.mp3")]
-            graph.append(f"[{i}:a]aresample=48000,adelay={round(cue['s'] * 1000)}:all=1[v{i}]")
+            trim = f"atrim=start={cue['trim_s']},asetpts=PTS-STARTPTS," if cue["trim_s"] else ""
+            graph.append(f"[{i}:a]aresample=48000,{trim}adelay={round(cue['s'] * 1000)}:all=1[v{i}]")
             voices += f"[v{i}]"
         graph.append(f"{voices}amix=inputs={len(cues) + 1}:duration=first:normalize=0[speech]")
         output = "speech"
@@ -108,7 +112,7 @@ class Renderer:
             output = "mix"
         # У полной тишины нет измеримой громкости: loudnorm может выдать нечисловые отсчёты.
         normalize = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," if cues or project["music"] else ""
-        graph.append(f"[{output}]{normalize}atrim=duration={duration}[audio]")
+        graph.append(f"[{output}]{normalize}asetpts=N/SR/TB,atrim=duration={duration}[audio]")
         self.run([
             *args, "-filter_complex", ";".join(graph), "-map", "0:v", "-map", "[audio]",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", *studio.AI_METADATA,
@@ -142,15 +146,21 @@ class Renderer:
             clip = self._clip(work, shot, end - cursor, filters)
             listing.append(concat_list([clip]) + f"duration {(end - cursor) / FPS:.9f}\n")
             if shot["line"]:
-                start = cursor / FPS + model.LINE_OFFSET
-                cues.append(
-                    {
-                        "id": shot["id"],
-                        "s": start,
-                        "e": start + shot["audio"]["duration_s"],
-                        "text": shot["line"]["text"],
-                    }
-                )
+                active = shot["active_take"]
+                offset = model.LINE_OFFSET
+                if active and model.speech_synced(shot, model.find(shot["takes"], active, "Дубль")):
+                    offset -= shot["trim_start_s"]
+                trim = max(0.0, -offset)
+                if trim < shot["audio"]["duration_s"]:
+                    cues.append(
+                        {
+                            "id": shot["id"],
+                            "s": cursor / FPS + max(0.0, offset),
+                            "e": cursor / FPS + offset + shot["audio"]["duration_s"],
+                            "trim_s": trim,
+                            "text": shot["line"]["text"],
+                        }
+                    )
             clips.append(
                 {
                     "id": shot["id"],

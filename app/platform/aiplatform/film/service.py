@@ -170,7 +170,7 @@ class FilmModule:
             case ("POST", ["heroes", hid]):
                 return req.send_json(heroes.update(hid, _body(req)))
             case ("POST", ["heroes", hid, "delete"]):
-                heroes.delete(hid)
+                projects.delete_hero(hid)
                 return req.send_json({"deleted": hid})
             case ("POST", ["heroes", hid, "images"]):
                 return req.send_json(self._image(_body(req), hero_id=hid), HTTPStatus.CREATED)
@@ -190,10 +190,11 @@ class FilmModule:
             case ("POST", ["projects", pid]):
                 return req.send_json(_view(projects.update(pid, _body(req))))
             case ("POST", ["projects", pid, "delete"]):
-                projects.delete(pid)
+                queue.delete(pid)
                 return req.send_json({"deleted": pid})
             case ("POST", ["projects", pid, "music"]):
-                return req.send_json(_view(projects.music(pid, self._upload(_body(req)))))
+                data = _body(req)
+                return req.send_json(_view(projects.music(pid, self._upload(data), data.get("music_name", ""))))
             case ("POST", ["projects", pid, "music", "delete"]):
                 return req.send_json(_view(projects.music(pid, None)))
             case ("GET", ["projects", pid, "music"]):
@@ -212,7 +213,7 @@ class FilmModule:
             case ("POST", ["projects", pid, "shots", sid]):
                 return req.send_json(_view(projects.update_shot(pid, sid, _body(req))))
             case ("POST", ["projects", pid, "shots", sid, "delete"]):
-                return req.send_json(_view(projects.delete_shot(pid, sid)))
+                return req.send_json(_view(queue.delete(pid, sid)))
             case ("POST", ["projects", pid, "shots", sid, action]) if action in ("line", "frame", "take", "retake"):
                 data = _body(req)
                 if action == "frame" and ("upload_id" in data or "job_id" in data):

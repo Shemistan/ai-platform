@@ -35,11 +35,12 @@ function httpMessage(status, text) {
   return `Сервис ответил ошибкой (${what}). Обнови страницу; если повторится — посмотри лог сервиса.`;
 }
 
-// api(метод, путь, тело, { signal, timeout }) → JSON ответа или ApiError.
+// api(метод, путь, тело, { signal, timeout, keepalive }) → JSON ответа или ApiError.
 // timeout в мс: по умолчанию 30 с, у загрузок (тело — Blob/File) — без срока; 0 — без срока.
-export async function api(method, path, body, { signal, timeout } = {}) {
+export async function api(method, path, body, { signal, timeout, keepalive } = {}) {
   // X-AIP: 1 — признак запроса своей страницы: без него и без Origin сервер POST отклонит (SEC-002).
   const init = { method, headers: { "X-AIP": "1" } };
+  if (keepalive) init.keepalive = true;
   if (body instanceof Blob) {
     init.body = body;
   } else if (body !== undefined) {

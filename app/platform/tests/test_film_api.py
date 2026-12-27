@@ -116,3 +116,29 @@ class FilmApiTest(PlatformCase):
         self.assertEqual(self.json("GET", API + path)[0], 404)
         self.post(base + "/delete")
         self.assertEqual(self.get("/heroes")["heroes"], [])
+
+    def test_music_name_hero_guard_and_queue_actions(self):
+        hid = self.post("/heroes", {"name": "Лис"}, 201)["id"]
+        pid = self.post("/projects", {"title": "Лес"}, 201)["id"]
+        base = f"/projects/{pid}"
+        upload = self.post("/uploads", b"ID3" + bytes(128), 201)
+        self.post(base + "/music", {"upload_id": upload["id"], "music_name": "Песня лиса.mp3"})
+        self.assertEqual(self.get(base)["music_name"], "Песня лиса.mp3")
+        self.assertIsNone(self.post(base + "/music/delete")["music_name"])
+        scene = self.post(base + "/scenes", {"title": "Утро"}, 201)["scenes"][0]
+        for _ in range(2):
+            project = self.post(base + "/shots", {"scene_id": scene["id"], "hero_ids": [hid]}, 201)
+        self.assertIn("Лес", self.post(f"/heroes/{hid}/delete", expected=400)["error"])
+        project = self.post(f"{base}/scenes/{scene['id']}/delete")
+        self.assertEqual(project["shots"][0]["scene_id"], "")
+        self.post("/queue/pause")
+        first, second = self.post(base + "/takes-all", expected=202)["items"]
+        order = [second["id"], first["id"]]
+        queue = self.post("/queue/reorder", {"order": order})["items"]
+        self.assertEqual([i["id"] for i in queue], order)
+        self.assertEqual(queue[0]["project_title"], "Лес")
+        self.post(f"{base}/shots/{first['shot_id']}/delete")
+        self.assertEqual([i["status"] for i in self.get("/queue")["items"]], ["queued", "canceled"])
+        self.post(base + "/delete")
+        self.assertEqual([i["status"] for i in self.get("/queue")["items"]], ["canceled", "canceled"])
+        self.post(f"/heroes/{hid}/delete")

@@ -1,8 +1,9 @@
 // Аниматик живёт между обновлениями проекта. Часы общие для картинки, звука и курсора.
 import { fill, h, icon, iconButton, toast } from "/ui.js";
-import { layout, LINE_OFFSET, shotAt } from "./timeline.js";
+import { activeTake, layout, lineOffset, shotAt } from "./timeline.js";
 
-export const activeTake = (shot) => shot.takes.find((t) => t.id === shot.active_take);
+export { activeTake };
+export const musicVolume = (speaking) => speaking ? 0.12 : 0.35;
 export const frameUrl = (shot) => shot.frame_url && `${shot.frame_url}?v=${shot.frame.id}`;
 export const lineUrl = (shot) => shot.line_url && `${shot.line_url}?v=${shot.audio.job_id}`;
 
@@ -86,12 +87,16 @@ export function createPlayer(onTime, select) {
 
   function draw(follow = playing) {
     if (current?.audio && playing && !speaking) {
-      const offset = position - spans[index].start_s - LINE_OFFSET;
+      const offset = position - spans[index].start_s - lineOffset(shots[index]);
       if (offset >= 0 && offset < shots[index].audio.duration_s) {
         speaking = true;
         current.audio.currentTime = offset;
         play(current.audio);
       }
+    }
+    if (music) {
+      const volume = musicVolume(speaking && !current.audio.paused && !current.audio.ended);
+      if (music.volume !== volume) music.volume = volume;
     }
     seek.value = position;
     const label = `${clock(position)} / ${clock(total)}`;
@@ -125,7 +130,11 @@ export function createPlayer(onTime, select) {
     animation = requestAnimationFrame(tick);
   }
 
-  function update(project, musicUrl) {
+  function goTo(id) {
+    jump(spans.find((s) => s.id === id).start_s);
+  }
+
+  function update(project, musicUrl, neighbor) {
     const previous = spans[index];
     const trim = shots[index]?.trim_start_s;
     shots = project.shots;
@@ -137,12 +146,14 @@ export function createPlayer(onTime, select) {
     if (music?.getAttribute("src") !== (musicUrl || undefined)) {
       music?.pause();
       music = musicUrl ? h("audio", { src: musicUrl, loop: true, preload: "auto", onloadedmetadata: syncMusic }) : null;
-      if (music) music.volume = 0.22;
+      if (music) music.volume = musicVolume(false);
       syncMusic();
     }
     // Опрос очереди не прерывает просмотр. При перестановке остаёмся внутри того же шота.
     const here = spans.find((s) => s.id === previous?.id);
-    if (!here || here.start_s !== previous.start_s || here.end_s !== previous.end_s ||
+    if (neighbor) {
+      goTo(neighbor);
+    } else if (!here || here.start_s !== previous.start_s || here.end_s !== previous.end_s ||
         shots[index]?.id !== here.id || shots[index].trim_start_s !== trim || mediaKey(shots[index]) !== current.key) {
       jump(here ? Math.min(here.end_s, here.start_s + position - previous.start_s) : 0);
     } else {
@@ -153,5 +164,5 @@ export function createPlayer(onTime, select) {
   }
 
   pause();
-  return { node, update, pause, goTo: (id) => jump(spans.find((s) => s.id === id).start_s) };
+  return { node, update, pause, goTo };
 }

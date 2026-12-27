@@ -113,16 +113,20 @@ def load_record(
     migrations: Mapping[int, Migration] | None = None,
     problems: list[str] | None = None,
     label: str = "",
+    raise_unreadable: bool = False,
 ) -> tuple[dict | None, bool]:
     """Прочитать запись: (данные, поднята ли схема) или (None, False) — пропустить.
 
     Битая запись — в карантин и в problems; запись новее кода — только в problems.
     Не прочитался файл (OSError) — пропуск без карантина: сбой может быть временным.
+    raise_unreadable — передать OSError и TooNew вызывающему, чтобы он сохранил ссылку на запись.
     """
     label = label or str(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
+        if raise_unreadable:
+            raise
         return None, False
     try:
         data = json.loads(text)
@@ -135,6 +139,8 @@ def load_record(
             raise Broken(reason)
     except TooNew as exc:
         _report(problems, str(exc))
+        if raise_unreadable:
+            raise
         return None, False
     except (json.JSONDecodeError, UnicodeDecodeError, Broken, KeyError, TypeError) as exc:
         try:
