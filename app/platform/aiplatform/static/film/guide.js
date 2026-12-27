@@ -7,7 +7,7 @@ const API = "/api/film";
 
 export const EXAMPLE = {
   title: "Змей для ветра",
-  style: "soft 3D children's cartoon, clay-like textures, rounded shapes, bright pastel colors, warm sunny light",
+  filmStyle: "soft 3D children's cartoon, clay-like textures, rounded shapes, bright pastel colors, warm sunny light",
   heroes: [
     {
       name: "Бублик",
@@ -146,7 +146,7 @@ const STEPS = [
       "[[Размер кадра]] оставь «Горизонтальное 704×448»: так видео генерируется быстрее всего. Финальный размер выберешь при сборке.",
       "[[Метка ИИ]] добавляет в видео пометку, что оно сделано нейросетью. Включи её, если будешь кому-то показывать серию.",
     ],
-    copies: [["Стиль", EXAMPLE.style]],
+    copies: [["Стиль", EXAMPLE.filmStyle]],
   },
   {
     title: "Разбери сценарий",
