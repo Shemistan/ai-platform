@@ -128,6 +128,26 @@ class LayoutMoveTest(unittest.TestCase):
         layout_module.undo(self.root)
         self.assertFalse((self.root / layout_module.JOURNAL).exists())
 
+    def test_journal_that_cannot_be_written_stops_before_any_move(self):
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(layout_module, "atomic_write", side_effect=full), self.assertRaises(OSError):
+            layout_module.apply(self.root)
+        self.assertTrue((self.root / "ruaccent").is_dir(), "ничего не перенесено")
+        self.assertFalse((self.root / "tts").exists())
+
+    def test_journal_is_written_before_each_rename(self):
+        real = layout_module.os.rename
+        seen = []
+
+        def spy(src, dst):
+            seen.append((Path(dst).relative_to(self.root).as_posix(), layout_module.journal(self.root)))
+            real(src, dst)
+
+        with mock.patch.object(layout_module.os, "rename", spy):
+            layout_module.apply(self.root)
+        for target, recorded in seen:
+            self.assertIn(target, [b for _, b in recorded], "шаг в журнале до переименования")
+
     def test_klein_encoder_moves_only_together_with_flux2cli(self):
         (self.root / "photo" / "models").mkdir(parents=True)
         plan = layout_module.plan(self.root)
@@ -136,6 +156,14 @@ class LayoutMoveTest(unittest.TestCase):
 
 
 class VideoReadyTest(unittest.TestCase):
+    def test_gemma_in_hf_cache_counts_for_ltx23(self):
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            hf = Path(tmp) / "hf"
+            config = mock.Mock(env={"HF_HOME": str(hf)})
+            self.assertFalse(catalog._gemma_cached(config))
+            (hf / "hub" / "models--mlx-community--gemma-3-12b-it-4bit" / "snapshots").mkdir(parents=True)
+            self.assertTrue(catalog._gemma_cached(config))
+
     def test_partial_ltx_download_is_not_ready(self):
         with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
             folder = Path(tmp)
@@ -155,6 +183,34 @@ class VideoReadyTest(unittest.TestCase):
 
 
 class LocalMkTest(unittest.TestCase):
+    def test_restart_keeps_values_set_outside_local_mk(self):
+        from aiplatform import server as server_module
+
+        at_start = {"AIP_DATA_DIR": "/ssd/data", "AIP_X": "old"}
+        with mock.patch.dict(server_module.LOCAL_MK_AT_START, at_start, clear=True):
+            env = {"AIP_DATA_DIR": "data-demo-prefix", "AIP_X": "old"}
+            server_module.merge_local_mk(env, {"AIP_DATA_DIR": "/ssd/data", "AIP_X": "new", "AIP_NEW": "n"})
+            self.assertEqual(env, {"AIP_DATA_DIR": "data-demo-prefix", "AIP_X": "new", "AIP_NEW": "n"})
+            demo = {"AIP_BACKEND": "fake"}
+            server_module.merge_local_mk(demo, {"AIP_DATA_DIR": "/ssd/data"})
+            self.assertEqual(demo, {"AIP_BACKEND": "fake"}, "демо local.mk не читает")
+
+    def test_root_helper_reads_and_follows_move(self):
+        from aiplatform.models import root as root_helper
+
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            out = []
+            with (
+                mock.patch.dict(root_helper.os.environ, {"AIP_DATA_DIR": tmp}),
+                mock.patch("builtins.print", lambda *a, **k: out.append(a[0])),
+            ):
+                self.assertEqual(root_helper.main(["set", "/new"]), 0)
+                self.assertFalse((Path(tmp) / "settings.json").exists(), "выбора не было — не заводим")
+                (Path(tmp) / "settings.json").write_text(json.dumps({"models_dir": "/old"}))
+                root_helper.main(["set", "/new/"])
+                root_helper.main(["get"])
+            self.assertEqual(out, ["/new"])  # fmt: skip
+
     def test_make_references_are_expanded(self):
         with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
             mk = Path(tmp) / "local.mk"
@@ -198,6 +254,14 @@ class RootFromSettingsTest(unittest.TestCase):
             config = config_module.load(env)
             self.assertEqual((config.models_source, str(config.models_dir)), ("env", "/a"))
             self.assertEqual(config.env["NARRATOR_MODELS_DIR"], "/b")
+
+    def test_own_narrator_dir_survives_choice_in_tab(self):
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            (Path(tmp) / "settings.json").write_text(json.dumps({"models_dir": "/Volumes/New/models"}))
+            env = isolated_config({"AIP_DATA_DIR": tmp, "AIP_MODELS_DIR": "/a", "NARRATOR_MODELS_DIR": "/voices-here"})
+            self.assertEqual(config_module.load(env).env["NARRATOR_MODELS_DIR"], "/voices-here")
+            env = isolated_config({"AIP_DATA_DIR": tmp, "AIP_MODELS_DIR": "/a", "NARRATOR_MODELS_DIR": "/a"})
+            self.assertEqual(config_module.load(env).env["NARRATOR_MODELS_DIR"], "/Volumes/New/models")
 
     def test_relative_or_garbage_setting_is_ignored(self):
         from aiplatform.core import settings
@@ -321,6 +385,27 @@ class ModelsApiTest(PlatformCase):
         status, body = self.json("POST", "/api/models/layout/undo")
         self.assertEqual(status, 200)
         self.assertTrue((root / "z-image-turbo-mflux-q8").is_dir())
+
+    def test_restart_and_move_wait_for_work_in_other_tabs(self):
+        self.models_root().mkdir()
+        module = self.app.modules["models"]
+        module.ctx.restart = lambda: None
+        self.addCleanup(setattr, module.ctx, "restart", None)
+        work = [{"tab": "Фото", "title": "закат", "status": "running"}]
+        with mock.patch.object(module.ctx, "activity", lambda: work):
+            status, body = self.json("POST", "/api/models/restart")
+            self.assertEqual(status, 409, body)
+            self.assertIn("Фото: закат", body["error"])
+            status, _ = self.json("POST", "/api/models/layout/apply")
+            self.assertEqual(status, 409)
+
+    def test_check_of_other_folder_does_not_walk_its_unknown_folders(self):
+        other = Path(self.config.data_dir) / "other"
+        (other / "big").mkdir(parents=True)
+        with mock.patch.object(layout_module, "_size", side_effect=AssertionError("обход папки")):
+            status, report = self.json("POST", "/api/models/check", {"path": str(other)})
+        self.assertEqual(status, 200, report)
+        self.assertEqual(report["layout"]["extras"], [{"name": "big", "gb": None}])
 
     def test_found_lora_is_listed_not_downloadable(self):
         lora = self.models_root() / "photo" / "loras" / "go-gopher-krea2.safetensors"

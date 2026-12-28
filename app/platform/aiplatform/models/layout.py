@@ -87,6 +87,11 @@ def _size(path: Path) -> int:
 TOGETHER = ({photo_models.FLUX2_DIR, FLUX2_ENCODERS},)
 
 
+def plan_size_gb(path: Path) -> float | None:
+    """Размер папки в ГБ; ссылка — None (не идём за ней)."""
+    return None if path.is_symlink() else round(_size(path) / 1e9, 1)
+
+
 def plan(root: Path, sizes: bool = True) -> Plan:
     """Что перенести из корня по разделам и что в корне чужое. Папки нет — пустой план.
 
@@ -149,8 +154,8 @@ def _step_ok(src: str, dst: str) -> bool:
     return section is not None and dst == f"{section}/{src}"
 
 
-def _write_journal(root: Path, steps: list[tuple[str, str]]) -> None:
-    if steps:
+def _write_journal(root: Path, steps: list[tuple[str, str]], keep_empty: bool = False) -> None:
+    if steps or keep_empty:
         text = json.dumps({"moves": steps, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False, indent=2)
         atomic_write(root / JOURNAL, text + "\n")
     else:
@@ -159,27 +164,34 @@ def _write_journal(root: Path, steps: list[tuple[str, str]]) -> None:
 
 def apply(root: Path) -> dict:
     """Переносит всё по плану. Возвращает сделанные шаги и конфликты; журнал — для отката.
-    Журнал пишется и при сбое посередине: сделанное всегда можно вернуть."""
+    Шаг пишется в журнал до переименования: что бы ни сломалось, сделанное можно вернуть.
+    Записать журнал нельзя — OSError до первого переноса."""
     current = plan(root, sizes=False)
     done: list[tuple[str, str]] = []
     failed: list[dict] = list(current.conflicts)
-    try:
-        for src, dst in current.moves:
+    before = journal(root)
+    if current.moves:  # проба: журнал не пишется (нет места, том только для чтения) — не начинаем вовсе
+        _write_journal(root, before, keep_empty=True)
+    for src, dst in current.moves:
+        try:
+            source, target = _inside(root, src), _inside(root, dst)
+            if source.is_symlink():
+                raise ValueError("это ссылка — перенеси руками")
+            target.parent.mkdir(exist_ok=True)
+            if target.exists() or target.is_symlink():
+                failed.append({"from": src, "to": dst, "why": "в разделе уже есть такая папка"})
+                continue
+            _write_journal(root, before + done + [(src, dst)])  # сначала запись, потом шаг
             try:
-                source, target = _inside(root, src), _inside(root, dst)
-                if source.is_symlink():
-                    raise ValueError("это ссылка — перенеси руками")
-                target.parent.mkdir(exist_ok=True)
-                if target.exists() or target.is_symlink():
-                    failed.append({"from": src, "to": dst, "why": "в разделе уже есть такая папка"})
-                    continue
                 os.rename(source, target)
-                done.append((src, dst))
-            except (OSError, ValueError) as exc:
-                failed.append({"from": src, "to": dst, "why": getattr(exc, "strerror", None) or str(exc)})
-    finally:
-        if done:
-            _write_journal(root, journal(root) + done)
+            except OSError:
+                _write_journal(root, before + done)
+                raise
+            done.append((src, dst))
+        except (OSError, ValueError) as exc:
+            failed.append({"from": src, "to": dst, "why": getattr(exc, "strerror", None) or str(exc)})
+    if current.moves and not done and not before:  # проба осталась пустой — убрать
+        (root / JOURNAL).unlink(missing_ok=True)
     return {"moved": [{"from": a, "to": b} for a, b in done], "conflicts": failed}
 
 

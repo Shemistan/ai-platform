@@ -133,13 +133,23 @@ MODELS_ENV = "AIP_MODELS_DIR"
 NARRATOR_MODELS_ENV = "NARRATOR_MODELS_DIR"
 
 
+def chosen_models_dir(data_dir: Path) -> str:
+    """Папка, выбранная во вкладке «Модели» (settings.json → models_dir); не выбрана — пусто."""
+    if not (data_dir / settings_module.FILE).is_file():
+        return ""
+    return settings_module.at(data_dir).load()["models_dir"]
+
+
 def models_root(env: MutableMapping[str, str], data_dir: Path) -> str:
     """Корень папки моделей в env: выбранный во вкладке «Модели» (settings.json) главнее
-    AIP_MODELS_DIR; narrator получает тот же корень, если ему не задан свой. Возвращает, откуда он."""
-    has_file = (data_dir / settings_module.FILE).is_file()
-    chosen = settings_module.at(data_dir).load()["models_dir"] if has_file else ""
+    AIP_MODELS_DIR; narrator получает тот же корень, если ему не задан свой (свой — отличный от
+    прежнего AIP_MODELS_DIR: там могут жить голоса человека). Возвращает, откуда корень."""
+    chosen = chosen_models_dir(data_dir)
     if chosen:
-        env[MODELS_ENV] = env[NARRATOR_MODELS_ENV] = chosen
+        previous = env.get(MODELS_ENV, "")
+        env[MODELS_ENV] = chosen
+        if not env.get(NARRATOR_MODELS_ENV) or env[NARRATOR_MODELS_ENV] == previous:
+            env[NARRATOR_MODELS_ENV] = chosen
         return "settings"
     if env.get(MODELS_ENV):
         env.setdefault(NARRATOR_MODELS_ENV, env[MODELS_ENV])
@@ -171,6 +181,12 @@ def default_data_dir(env: Mapping[str, str], legacy: Path = LEGACY_DATA_DIR) -> 
     if not new.exists() and legacy.is_dir():
         return legacy
     return new
+
+
+def data_path(env: Mapping[str, str]) -> Path:
+    """Каталог данных из AIP_DATA_DIR или по умолчанию; относительный — от app/platform."""
+    data_dir = Path(pick(env, "AIP_DATA_DIR", default=str(default_data_dir(env)))).expanduser()
+    return data_dir if data_dir.is_absolute() else SERVICE_DIR / data_dir
 
 
 def missing_volume(path: Path) -> Path | None:
@@ -234,10 +250,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
     backend = pick(env, "AIP_BACKEND", default="real")
     if backend not in ("real", "fake"):
         raise ValueError(f"AIP_BACKEND: ожидается real или fake, получено {backend!r}")
-    data = pick(env, "AIP_DATA_DIR", default=str(default_data_dir(env)))
-    data_dir = Path(data).expanduser()
-    if not data_dir.is_absolute():
-        data_dir = SERVICE_DIR / data_dir
+    data_dir = data_path(env)
     if volume := missing_volume(data_dir):
         raise ConfigError(f"каталог данных {data_dir} — на диске {volume}, а он не подключён: подключи диск")
     data_dir = data_dir.resolve()

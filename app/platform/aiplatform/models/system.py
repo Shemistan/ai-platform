@@ -43,6 +43,18 @@ def _node_major(node: str) -> int | None:
     return int(found.group(1)) if found else None
 
 
+def _ffmpeg_full() -> str:
+    """Где лежит ffmpeg из формулы ffmpeg-full (keg-only: в PATH его нет)."""
+    prefix = "/opt/homebrew/opt/ffmpeg-full"
+    if brew := shutil.which("brew"):
+        try:
+            done = subprocess.run([brew, "--prefix", "ffmpeg-full"], capture_output=True, text=True, timeout=10)
+            prefix = done.stdout.strip() or prefix
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return f"{prefix}/bin/ffmpeg"
+
+
 def checks(config: Config, token_set: bool) -> list[dict]:
     if config.fake:  # демо: машина «готова», чтобы показать вкладку целиком
         return [_check("demo", "Демо-режим: проверки машины пропущены", True, "")]
@@ -55,9 +67,8 @@ def checks(config: Config, token_set: bool) -> list[dict]:
     out.append(_check("uv", "uv", uv, "окружения моделей и движок озвучки", "brew install uv"))
     ffmpeg = media.ffmpeg_available(config.ffmpeg)
     drawtext = ffmpeg and media.has_filter(config.ffmpeg, "drawtext")
-    how = "brew install ffmpeg-full" + (
-        "" if not ffmpeg else "  и в local.mk: AIP_FFMPEG=$(brew --prefix ffmpeg-full)/bin/ffmpeg"
-    )
+    # Готовый путь, а не $(brew --prefix …): в local.mk это переменная make, а не подстановка оболочки.
+    how = "brew install ffmpeg-full" + ("" if not ffmpeg else f"  и в local.mk: AIP_FFMPEG={_ffmpeg_full()}")
     out.append(
         _check("ffmpeg", "ffmpeg-full (с drawtext)", drawtext, "сборка видео, постеры и слайды", how, config.ffmpeg)
     )

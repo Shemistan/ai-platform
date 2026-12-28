@@ -45,6 +45,11 @@ export function blockedByToken(sections, tokenSet) {
 }
 
 // Проверяли не ту папку, что сохранена: загрузка и перенос идут только в рабочую.
+// Ответ /api/health — уже от нового процесса: он поднялся позже нажатия «Перезапустить».
+export function freshStart(health, elapsedMs) {
+  return Boolean(health && typeof health.uptime_s === "number" && health.uptime_s * 1000 < elapsedMs - 500);
+}
+
 export function isPreview(report, state) {
   return Boolean(report && state && report.path !== state.path);
 }

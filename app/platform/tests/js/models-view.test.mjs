@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadStatic } from "./load.mjs";
 
-const { action, blockedByToken, isPreview, sizeText, summary } = await loadStatic("models/view.js");
+const { action, blockedByToken, freshStart, isPreview, sizeText, summary } = await loadStatic("models/view.js");
 
 const item = (patch = {}) => ({ id: "x", label: "X", status: "missing", installable: true, token: false, note: "", ...patch });
 
@@ -39,4 +39,10 @@ test("проверка другой папки — предпросмотр, с�
   assert.equal(isPreview({ path: "/a" }, { path: "/b" }), true);
   assert.equal(isPreview({ path: "/a" }, { path: "/a" }), false);
   assert.equal(isPreview(null, { path: "/a" }), false);
+});
+
+test("перезапуск: страницу обновляем только по ответу нового процесса", () => {
+  assert.equal(freshStart({ ok: true, uptime_s: 3600 }, 5000), false, "старый ещё закрывается");
+  assert.equal(freshStart({ ok: true, uptime_s: 1 }, 5000), true);
+  assert.equal(freshStart({ ok: true }, 5000), false);
 });

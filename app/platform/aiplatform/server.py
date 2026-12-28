@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -120,6 +120,8 @@ class Context:
     modules: dict[str, Module] = field(default_factory=dict)
     # Перезапуск процесса (вкладка «Модели», PRD-036): ставит main(); None — запуск не из main (тесты).
     restart: Callable[[], None] | None = None
+    # Что идёт во всех вкладках (центр активности шапки): перед перезапуском и переносом весов.
+    activity: Callable[[], list[dict]] | None = None
 
 
 ModulesFactory = Callable[[Context], list[Module]]
@@ -264,6 +266,7 @@ class App:
         notifier = Notifier(config.data_dir, config_module.pick(config.env, "AIP_NOTIFY_CMD"), fake=config.fake)
         gate = Gate(guard=disk.guard_for(config, notifier))  # мало места — GPU-задача не стартует
         self.ctx = Context(config=config, gate=gate, uploads=UploadStore(config.uploads_dir), notifier=notifier)
+        self.ctx.activity = self.activity
         for module in modules(self.ctx):
             self.ctx.modules[module.prefix] = module
         for module in self.ctx.modules.values():  # модулю нужны соседи — они уже созданы
@@ -675,14 +678,33 @@ def request_stop(server: ThreadingHTTPServer, app: App, reason: str) -> None:
     threading.Thread(target=stop, name="shutdown", daemon=True).start()
 
 
+# local.mk на момент старта: при перезапуске переписываем только значения, пришедшие из него.
+LOCAL_MK_AT_START: dict[str, str] = {}
+
+
+def remember_local_mk() -> None:
+    LOCAL_MK_AT_START.clear()
+    LOCAL_MK_AT_START.update(config_module.read_local_mk(config_module.SERVICE_DIR / config_module.LOCAL_MK))
+
+
+def merge_local_mk(environ: MutableMapping[str, str], fresh: Mapping[str, str]) -> None:
+    """Строки local.mk — в окружение перезапуска. Ключ переписывается, только если его не задали мимо
+    local.mk (префиксом `make demo`, AIP_PORT=… при проверке UI): его нет или значение то же, что было
+    в файле на старте. Демо local.mk не читает — AIP_DATA_DIR из него увёл бы фейки в боевые данные."""
+    if environ.get("AIP_BACKEND") == "fake":
+        return
+    for key, value in fresh.items():
+        if key not in environ or environ[key] == LOCAL_MK_AT_START.get(key):
+            environ[key] = value
+
+
 def restart_process() -> None:
     """Запускает сервер заново в том же процессе (pid тот же — launchd и make run не замечают).
 
     Перед exec в окружение дописываются строки local.mk: их пишет setup-model.sh (пути к
     пайплайнам, AIP_MODELS_DIR), и поставленное из вкладки «Модели» подхватывается без терминала.
     """
-    for key, value in config_module.read_local_mk(config_module.SERVICE_DIR / config_module.LOCAL_MK).items():
-        os.environ[key] = value
+    merge_local_mk(os.environ, config_module.read_local_mk(config_module.SERVICE_DIR / config_module.LOCAL_MK))
     log.event("process.restart", pid=os.getpid())
     log.close()
     sys.stdout.flush()
@@ -690,6 +712,7 @@ def restart_process() -> None:
 
 
 def main() -> None:
+    remember_local_mk()
     if os.environ.get("AIP_BACKEND") != "fake":  # демо не получает боевых токенов
         config_module.load_env_file(os.environ)
     try:

@@ -85,6 +85,12 @@ set_setting() {
 
 SAVED_DIR="$(sed -n 's/^AIP_MODELS_DIR=//p' "$SETTINGS" 2>/dev/null | tail -1)"
 MODELS_DIR="${AIP_MODELS_DIR:-${SAVED_DIR:-$DEFAULT_MODELS_DIR}}"
+# Папка из вкладки «Модели» главнее AIP_MODELS_DIR — как у сервиса: ставим туда, где он ищет.
+CHOSEN_DIR="$("$PYTHON" -m aiplatform.models.root get 2>/dev/null || true)"
+if [ -n "$CHOSEN_DIR" ] && [ "$CHOSEN_DIR" != "$MODELS_DIR" ]; then
+  echo "→ папка моделей из вкладки «Модели»: $CHOSEN_DIR (вместо $MODELS_DIR)"
+  MODELS_DIR="$CHOSEN_DIR"
+fi
 
 # Раскладка по разделам (PRD-036), как aiplatform/core/layout.py: <корень>/<раздел>/<имя>, если он есть;
 # иначе старое место <корень>/<имя>, если есть оно; иначе новое — туда и ставим.
@@ -114,6 +120,7 @@ move_models() {
   find "$from" -mindepth 1 -maxdepth 1 -exec mv {} "$to/" \;
   rmdir "$from" 2>/dev/null || true
   set_setting AIP_MODELS_DIR "$to"
+  "$PYTHON" -m aiplatform.models.root set "$to" || true  # выбор во вкладке, если был, — туда же
   echo "✓ веса в $to, AIP_MODELS_DIR записан в $(pwd)/$SETTINGS"
 }
 

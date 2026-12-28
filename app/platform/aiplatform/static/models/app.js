@@ -1,6 +1,6 @@
 // Вкладка «Модели» (PRD-036): папка моделей, что найдено, загрузка недостающего, порядок в папке.
 import { $, api, busyClick, chip, confirmAction, copyButton, errorState, fill, followTask, h, plural, poller, taskCard, toast } from "/ui.js";
-import { action, blockedByToken, isPreview, sizeText, sourceText, STATUS_LABEL, STATUS_TONE, summary } from "./view.js";
+import { STATUS_LABEL, STATUS_TONE, action, blockedByToken, freshStart, isPreview, sizeText, sourceText, summary } from "./view.js";
 
 const API = "/api/models";
 const SCAN_TIMEOUT_MS = 190000; // отчёт спрашивает движок озвучки — как narratorApi
@@ -45,15 +45,18 @@ async function restartNow() {
   await api("POST", `${API}/restart`);
   toast("Сервис перезапускается…", "info");
   const started = Date.now();
-  // Ждём, пока сервер поднимется снова: первые полсекунды он ещё старый.
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  while (Date.now() - started < 60000) {
+  // Старый сервер ещё отвечает, пока закрывает модули (до десятков секунд): ждём ответа нового —
+  // его uptime_s меньше, чем прошло с нажатия.
+  while (Date.now() - started < 90000) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     try {
-      await api("GET", "/api/health", undefined, { timeout: 2000 });
-      location.reload();
-      return;
+      const health = await api("GET", "/api/health", undefined, { timeout: 2000 });
+      if (freshStart(health, Date.now() - started)) {
+        location.reload();
+        return;
+      }
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // сервер между процессами — ждём дальше
     }
   }
   showError("Сервис не поднялся за минуту — посмотри терминал или лог (docs/runbook.md).");
@@ -65,7 +68,8 @@ async function check(event) {
   if (!path) return showError("Укажи путь к папке.");
   showError("");
   const report = await api("POST", `${API}/check`, { path }, { timeout: SCAN_TIMEOUT_MS });
-  view.report = report;
+  // Проверили рабочую папку — показываем живое состояние, иначе таблица застынет на снимке.
+  view.report = isPreview(report, view.state) ? report : null;
   renderReport();
 }
 

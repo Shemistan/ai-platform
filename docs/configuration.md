@@ -57,7 +57,7 @@ export AIP_HOST=0.0.0.0 AIP_ALLOWED_HOSTS=box.local
 | `AIP_AUTH_TOKEN` | — | токен доступа; без него сервер на не-loopback адресе не стартует |
 | `AIP_ALLOWED_HOSTS` | — | свои имена в Host через запятую (`box.local,10.0.0.5:8780`) |
 | `AIP_DATA_DIR` | `~/Library/Application Support/aiplatform`; пока его нет, а `app/platform/data` есть — старый путь | задачи, загрузки, выпуски, настройки, каналы (вне рабочей копии — см. [«Данные и бэкап»](#данные-и-бэкап)); можно на внешний SSD — тогда без подключённого диска сервер не стартует |
-| `AIP_MODELS_DIR` | `/Volumes/External SSD/local_models` (у автора — внешний диск) | папка всех моделей (разделы `photo/ video/ asr/ tts/ avatar/`, ADR 0014); папка, выбранная во вкладке «Модели» (`models_dir` в `settings.json`), главнее; narrator получает её же как `NARRATOR_MODELS_DIR`, если тот не задан |
+| `AIP_MODELS_DIR` | `/Volumes/External SSD/local_models` (у автора — внешний диск) | папка всех моделей (разделы `photo/ video/ asr/ tts/ avatar/`, ADR 0014); папка, выбранная во вкладке «Модели» (`models_dir` в `settings.json`), главнее; narrator получает её же как `NARRATOR_MODELS_DIR`, если тот не задан или совпадает с прежним `AIP_MODELS_DIR`; `make models` и `make move-models` платформы тоже берут выбранную во вкладке |
 | `AIP_LOW_RAM` | — | экономия памяти для фото и видео |
 | `AIP_PHOTO_MFLUX_BIN`, `AIP_PHOTO_FLUX2_CMD` | из PATH | пайплайны фото (или старые `PHOTOGEN_*`) |
 | `AIP_VIDEO_LTX_CMD`, `AIP_VIDEO_WAN_CMD`, `AIP_VIDEO_MODEL` | из PATH | пайплайны видео (или старые `VIDEOGEN_*`) |

@@ -209,9 +209,16 @@ def _video_weights(model_id: str, folder: Path) -> bool:
     return all((folder / name).is_file() for name in files)
 
 
+def _gemma_cached(config: Config) -> bool:
+    """Энкодер LTX-2.3 в кэше Hugging Face: пайплайн берёт его оттуда, setup-model.sh его не качает."""
+    env = config.env
+    hf_home = Path(env.get("HF_HOME") or Path(env.get("HOME") or Path.home()) / ".cache" / "huggingface")
+    return (hf_home / "hub" / f"models--mlx-community--{video_models.GEMMA_DIR}" / "snapshots").is_dir()
+
+
 def _video(config: Config, root: Path) -> list[Item]:
     cfg = video_config.load(config)
-    gemma = layout.place(root, layout.VIDEO, video_models.GEMMA_DIR).is_dir()
+    gemma = layout.place(root, layout.VIDEO, video_models.GEMMA_DIR).is_dir() or _gemma_cached(config)
     out = []
     for model in video_models.CATALOG:
         folder = video_models.weights_dir(model, root)

@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 from http import HTTPStatus
 from pathlib import Path
 
@@ -51,6 +52,11 @@ def _progress(line: str) -> str | None:
     return None
 
 
+SCAN_TTL = 10.0  # с: отчёт с мостом движка при опросе раз в 3 с
+SIZES_TTL = 600.0  # с: размеры папок «не из проекта» — обход дерева на медленном диске
+SYSTEM_TTL = 60.0  # с: проверки машины (node, ffmpeg) меняются, когда человек что-то поставил
+
+
 class ModelsModule:
     prefix = PREFIX
     label = "Модели"
@@ -63,6 +69,9 @@ class ModelsModule:
         self.started_root = self.root()
         self._local_mk = self._local_mk_mtime()
         self._lock = threading.Lock()
+        self._scan_cache: tuple | None = None
+        self._sizes: dict[str, tuple[float, float]] = {}
+        self._system_cache: tuple[float, bool, list[dict]] | None = None
 
     # --- корень ---
 
@@ -119,20 +128,61 @@ class ModelsModule:
 
     # --- отчёт ---
 
+    def _narrator_dir(self, root: Path) -> str:
+        """Папка моделей движка: свой NARRATOR_MODELS_DIR, если он не совпадает с корнем запуска
+        (там могут жить голоса и согласия человека), иначе — проверяемый корень."""
+        own = self.platform.env.get(config_module.NARRATOR_MODELS_ENV, "")
+        if own and Path(own).expanduser() != self.started_root:
+            return own
+        return str(root)
+
     def _narrator_for(self, root: Path) -> narrator_module.Narrator:
         if self.platform.fake:
             return self.narrator  # у фейка свои модели озвучки — в его данных
-        env = {**self.narrator.env, config_module.NARRATOR_MODELS_ENV: str(root)}
+        env = {**self.narrator.env, config_module.NARRATOR_MODELS_ENV: self._narrator_dir(root)}
         return dataclasses.replace(self.narrator, env=env)
 
     def scan(self, root: Path) -> catalog.Scan:
-        return catalog.scan(self.platform, root, self._narrator_for(root))
+        """Каталог по папке; мост движка дорог — результат живёт SCAN_TTL или до смены задач загрузки."""
+        key = (str(root), tuple((t["id"], t["status"]) for t in self.tasks.list(kind=KIND)))
+        cached = self._scan_cache
+        if cached and cached[0] == key and time.monotonic() - cached[1] < SCAN_TTL:
+            return cached[2]
+        scan = catalog.scan(self.platform, root, self._narrator_for(root))
+        self._scan_cache = (key, time.monotonic(), scan)
+        return scan
 
-    def report(self, root: Path) -> dict:
+    def forget(self) -> None:
+        """Сбросить кэши после действий, меняющих диск (перенос, смена папки)."""
+        self._scan_cache = None
+        self._sizes.clear()
+
+    def _plan(self, root: Path, sizes: bool) -> layout_module.Plan:
+        """План переноса; размеры чужих папок (обход всего дерева) — только для рабочей папки и с кэшем."""
+        plan = layout_module.plan(root, sizes=False)
+        if not sizes:
+            return plan
+        for extra in plan.extras:
+            path = root / extra["name"]
+            hit = self._sizes.get(str(path))
+            if hit is None or time.monotonic() - hit[0] > SIZES_TTL:
+                hit = (time.monotonic(), layout_module.plan_size_gb(path))
+                self._sizes[str(path)] = hit
+            extra["gb"] = hit[1]
+        return plan
+
+    def _system(self) -> list[dict]:
+        token_set = bool(self.token())
+        cached = self._system_cache
+        if cached is None or cached[1] != token_set or time.monotonic() - cached[0] > SYSTEM_TTL:
+            self._system_cache = cached = (time.monotonic(), token_set, system.checks(self.platform, token_set))
+        return cached[2]
+
+    def report(self, root: Path, sizes: bool = False) -> dict:
         where = self._where(root)
         scan = self.scan(root) if where["exists"] else catalog.Scan(root)
         missing = [i for i in scan.items if i.status != catalog.READY and i.installer]
-        plan = layout_module.plan(root) if where["exists"] else layout_module.Plan()
+        plan = self._plan(root, sizes) if where["exists"] else layout_module.Plan()
         found_n = sum(1 for i in scan.items if i.status == catalog.READY and i.section != catalog.LORA)
         total = sum(1 for i in scan.items if i.section != catalog.LORA)
         return where | {
@@ -163,13 +213,13 @@ class ModelsModule:
             for name in OVERRIDES
             if env.get(name) and Path(env[name]).expanduser() != root
         ]
-        return self.report(root) | {
+        return self.report(root, sizes=True) | {
             "source": "settings" if saved else self.platform.models_source,
             "saved": saved,
             "running": str(self.started_root),
             "restart_needed": self._restart_needed(),
             "restart_supported": self.ctx.restart is not None,
-            "system": system.checks(self.platform, bool(self.token())),
+            "system": self._system(),
             "token_set": bool(self.token()),
             "overrides": overrides,
             "tasks": self.tasks.list(kind=KIND)[:5],
@@ -178,11 +228,23 @@ class ModelsModule:
     # --- действия ---
 
     def _busy(self) -> str:
+        """Почему сейчас нельзя перезапускать сервис или двигать веса; пусто — можно.
+
+        Перезапуск гасит всё: очереди вкладок, шаги студии, команды движка, публикацию. Перенос
+        уводит веса из-под процессов, которые уже нашли их пути (бот каналов держит Supertonic)."""
         holder = self.ctx.gate.holder()
         if holder:
             return f"Сейчас работает модель ({holder}) — дождись конца."
         if self.tasks.busy(kind=KIND):
             return "Идёт загрузка моделей — дождись конца или отмени её."
+        running = self.ctx.activity() if self.ctx.activity else []
+        if running:
+            what = ", ".join(dict.fromkeys(f"{a.get('tab', '')}: {a.get('title', '')}" for a in running[:3]))
+            return f"Сейчас идёт работа — {what}. Дождись конца или останови её."
+        channels = self.ctx.modules.get("channels")
+        serve = getattr(getattr(channels, "serve", None), "view", None)
+        if serve and ((state := serve()).get("running") or state.get("external")):
+            return "Работает бот каналов — останови его во вкладке «Каналы», потом повтори."
         return ""
 
     def save_root(self, payload: object) -> dict:
@@ -222,7 +284,7 @@ class ModelsModule:
     def _env(self, root: Path) -> dict[str, str]:
         env = {
             config_module.MODELS_ENV: str(root),
-            config_module.NARRATOR_MODELS_ENV: str(root),
+            config_module.NARRATOR_MODELS_ENV: self._narrator_dir(root),
             "PYTHON": sys.executable,
             "PYTHONPATH": str(config_module.SERVICE_DIR),
         }
@@ -316,7 +378,14 @@ class ModelsModule:
         with self._lock:  # тот же замок, что у install: загрузка не начнётся посреди переноса
             if busy := self._busy():
                 raise HttpError(HTTPStatus.CONFLICT, busy)
-            result = layout_module.apply(root) if action == "apply" else layout_module.undo(root)
+            try:
+                result = layout_module.apply(root) if action == "apply" else layout_module.undo(root)
+            except OSError as exc:  # журнал не записать: ничего не перенесено
+                raise HttpError(
+                    HTTPStatus.CONFLICT, f"Не могу записать журнал переноса в {root}: {exc.strerror or exc}."
+                ) from exc
+            finally:
+                self.forget()
         return result | {"state": self.state()}
 
     # --- маршруты ---
@@ -342,7 +411,7 @@ class ModelsModule:
             case ("POST", ["token", "delete"]):
                 return req.send_json(self.drop_token())
             case ("GET", ["layout"]):
-                return req.send_json(layout_module.plan(self.root()).public())
+                return req.send_json(self._plan(self.root(), sizes=True).public())
             case ("POST", ["layout", action]) if action in ("apply", "undo"):
                 return req.send_json(self.layout_action(action))
             case _:
