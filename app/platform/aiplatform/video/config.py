@@ -10,6 +10,7 @@ from pathlib import Path
 
 from aiplatform import config as platform_config
 from aiplatform.config import Config, pick
+from aiplatform.core import layout
 from aiplatform.core.settings import Settings
 from aiplatform.video import models
 
@@ -44,7 +45,7 @@ class VideoConfig:
 
     def gemma(self) -> str | None:
         """Каталог текстового энкодера рядом с весами; None — пайплайн возьмёт его из кэша Hugging Face."""
-        local = self.models_dir / models.GEMMA_DIR if self.models_dir else None
+        local = layout.place(self.models_dir, layout.VIDEO, models.GEMMA_DIR) if self.models_dir else None
         return str(local) if local and local.is_dir() else None
 
     def models(self) -> list[models.Available]:

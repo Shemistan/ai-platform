@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from aiplatform.core import layout
+
 TXT2IMG, IMG2IMG, INPAINT, OUTPAINT = "txt2img", "img2img", "inpaint", "outpaint"
 MODES = (TXT2IMG, IMG2IMG, INPAINT, OUTPAINT)
 DETAILS = ("draft", "standard", "high")
@@ -129,7 +131,13 @@ class Available:
 
 
 def weights_dir(model: Model, models_dir: Path) -> Path:
-    return models_dir / (FLUX2_DIR if model.backend == FLUX2 else model.weights)
+    """Каталог весов в разделе photo/ (или на старом месте в корне — до переноса, core/layout.py)."""
+    return layout.place(models_dir, layout.PHOTO, FLUX2_DIR if model.backend == FLUX2 else model.weights)
+
+
+def cache_dir(models_dir: Path) -> Path:
+    """Кэши пайплайнов фото (HF_HOME, MFLUX_CACHE_DIR): там же и веса SeedVR2."""
+    return layout.place(models_dir, layout.PHOTO, CACHE_DIR)
 
 
 def marker(model: Model, models_dir: Path) -> Path:

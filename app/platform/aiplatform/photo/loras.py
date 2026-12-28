@@ -1,4 +1,4 @@
-"""LoRA персонажей для моделей mflux: файл в `<AIP_MODELS_DIR>/loras/`, слово-триггер.
+"""LoRA персонажей для моделей mflux: файл в `<AIP_MODELS_DIR>/photo/loras/`, слово-триггер.
 
 LoRA учит модель конкретному персонажу, которого она не знает по имени (гофер Go
 у Krea 2 выходит серым тюленем). Обучение — `make lora L=<id>` (tools/train-lora.sh),
@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from aiplatform.core import layout
+
 DIR = "loras"
 AUTO = "auto"  # выбрать LoRA по словам промпта (студия): keywords ∩ промпт
 
@@ -19,11 +21,16 @@ class Lora:
     id: str
     label: str
     note: str
-    file: str  # относительно <AIP_MODELS_DIR>/loras/
+    file: str  # относительно каталога LoRA (root)
     models: tuple[str, ...]  # id моделей CATALOG, под которые обучена
     trigger: str  # слово из подписей обучения, ставится в начало промпта
     keywords: tuple[str, ...]  # по ним AUTO узнаёт персонажа в промпте (нижний регистр)
     scale: float = 1.0
+
+
+def root(models_dir: Path) -> Path:
+    """Каталог LoRA: photo/loras/, до переноса — loras/ в корне (core/layout.py)."""
+    return layout.place(models_dir, layout.PHOTO, DIR)
 
 
 CATALOG: tuple[Lora, ...] = (
@@ -59,7 +66,7 @@ class AvailableLora:
 def resolve(*, models_dir: Path | None, fake: bool) -> list[AvailableLora]:
     found = []
     for lora in CATALOG:
-        path = None if models_dir is None else models_dir / DIR / lora.file
+        path = None if models_dir is None else root(models_dir) / lora.file
         found.append(AvailableLora(lora, path, fake or (path is not None and path.is_file())))
     return found
 

@@ -134,7 +134,7 @@ def test_missing_model_is_named_before_worker_starts(tmp_path, monkeypatch):
         snapshot = mlx_engines.repo_dir(repo) / "snapshots" / mlx_engines.REVISIONS[repo]
         snapshot.mkdir(parents=True)
         (snapshot / "model.safetensors").write_text("", encoding="utf-8")
-    assert mlx_engines.repo_dir(repo).parent == tmp_path / "mlx-audio"
+    assert mlx_engines.repo_dir(repo).parent == tmp_path / "tts" / "mlx-audio"
     assert mlx_engines.problem("moss") is None
 
 
@@ -148,7 +148,8 @@ def test_worker_env_is_offline_and_points_to_models_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("NARRATOR_MLX_CACHE", raising=False)
     monkeypatch.delenv("NARRATOR_MLX_ONLINE", raising=False)
     env = mlx_engines.worker_env()
-    assert env["HF_HUB_CACHE"] == str(tmp_path / "mlx-audio") and env["HF_HUB_OFFLINE"] == "1"
+    assert env["HF_HUB_CACHE"] == str(tmp_path / "tts" / "mlx-audio")
+    assert env["HF_HUB_OFFLINE"] == "1"
     monkeypatch.delenv("NARRATOR_MLX_WORKER", raising=False)
     command = mlx_engines.worker_command()
     assert command[:2] == ["uv", "run"] and mlx_engines.MLX_AUDIO in command

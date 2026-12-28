@@ -25,8 +25,8 @@ class ResolveTest(unittest.TestCase):
             root = Path(tmp)
             (gopher,) = [x for x in loras.resolve(models_dir=root, fake=False) if x.id == "go-gopher"]
             self.assertFalse(gopher.installed)
-            self.assertEqual(gopher.path, root / "loras" / "go-gopher-krea2.safetensors")
-            gopher.path.parent.mkdir()
+            self.assertEqual(gopher.path, root / "photo" / "loras" / "go-gopher-krea2.safetensors")
+            gopher.path.parent.mkdir(parents=True)
             gopher.path.write_bytes(b"x")
             (gopher,) = [x for x in loras.resolve(models_dir=root, fake=False) if x.id == "go-gopher"]
             self.assertTrue(gopher.installed)
@@ -75,7 +75,7 @@ class ArgvTest(unittest.TestCase):
         argv = mflux.build_argv(("k",), model.model, spec, OUT, weights=model.path, lora=lora)
         self.assertIn("--prompt=g0pher, the Go gopher runs", argv)
         at = argv.index("--lora")
-        self.assertEqual(argv[at : at + 3], ["--lora", "/models/loras/go-gopher-krea2.safetensors", "1"])
+        self.assertEqual(argv[at : at + 3], ["--lora", "/models/photo/loras/go-gopher-krea2.safetensors", "1"])
 
     def test_no_lora_no_flag(self):
         spec = spec_for(installed(), model="krea-2")

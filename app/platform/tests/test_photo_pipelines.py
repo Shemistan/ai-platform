@@ -34,7 +34,7 @@ class MfluxArgvTest(unittest.TestCase):
         self.assertEqual(argv[0], "mflux-generate-z-image-turbo")
         self.assertIn("--prompt=-кот, photorealistic photograph, natural lighting, sharp focus", argv)
         flags = pairs(argv)
-        self.assertEqual(flags["--model"], "/models/z-image-turbo-mflux-q8")
+        self.assertEqual(flags["--model"], "/models/photo/z-image-turbo-mflux-q8")
         self.assertEqual(flags["--base-model"], "z-image-turbo")
         self.assertEqual(
             (flags["--width"], flags["--height"], flags["--steps"], flags["--seed"]), ("1024", "1024", "9", "7")
@@ -101,7 +101,7 @@ class Flux2ArgvTest(unittest.TestCase):
             (flags["--width"], flags["--height"], flags["--steps"], flags["--guidance"]), ("1216", "832", "28", "4")
         )
         self.assertEqual((flags["--text-quant"], flags["--transformer-quant"]), ("4bit", "int4"))
-        self.assertEqual(flags["--models-dir"], "/models/flux2-swift-mlx")
+        self.assertEqual(flags["--models-dir"], "/models/photo/flux2-swift-mlx")
         self.assertEqual(flags["--memory-profile"], "conservative")
 
     def test_img2img_klein(self):

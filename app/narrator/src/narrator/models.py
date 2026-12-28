@@ -1,11 +1,14 @@
 """Где лежат модели: одна папка на внешнем диске, общая для всех проектов.
 
 Папка — $NARRATOR_MODELS_DIR, по умолчанию /Volumes/External SSD/local_models.
-Внутри у каждой модели свой каталог (имена — константы ниже). Скачивает их
-туда `sh tools/fetch-models.sh`, переносит из ~/.cache — `sh tools/move-models.sh`.
+Модели озвучки лежат в разделе tts/ (PRD-036; раскладка — aiplatform/core/layout.py
+платформы), у каждой свой каталог (имена — константы ниже). Скачивает их туда
+`sh tools/fetch-models.sh`, переносит из ~/.cache — `sh tools/move-models.sh`, раскладывает
+по разделам вкладка «Модели» платформы.
 
-Модели в новой папке нет, а на старом месте в ~/.cache она осталась — берём
-оттуда: до переноса и без диска всё работает как раньше.
+Модели в разделе нет — берём из корня папки (раскладка до разделов), затем со старого
+места в ~/.cache: до переноса и без диска всё работает как раньше. Голоса человека
+(voices/) остаются в корне: это не модель.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import os
 from pathlib import Path
 
 DEFAULT_ROOT = "/Volumes/External SSD/local_models"
+SECTION = "tts"  # раздел озвучки в папке моделей
 
 ESPEECH = "ESpeech-TTS-1_RL-V2"
 RUACCENT = "ruaccent"
@@ -30,16 +34,17 @@ def models_root() -> Path:
 
 
 def locate(name: str, legacy: str | None = None, env: str | None = None) -> Path:
-    """Путь к модели: переменная env, папка моделей, старое место — что найдётся первым."""
+    """Путь к модели: переменная env, раздел tts/, корень папки, старое место — что найдётся первым.
+
+    Не нашлось нигде — путь в разделе tts/: туда модель и скачается.
+    """
     explicit = os.environ.get(env) if env else None
     if explicit:
         return Path(explicit).expanduser()
-    new = models_root() / name
-    if legacy and not new.exists():
-        old = Path(legacy).expanduser()
-        if old.exists():
-            return old
-    return new
+    root = models_root()
+    new = root / SECTION / name
+    candidates = [new, root / name] + ([Path(legacy).expanduser()] if legacy else [])
+    return next((p for p in candidates if p.exists()), new)
 
 
 def missing_hint() -> str:

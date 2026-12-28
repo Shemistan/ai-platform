@@ -332,7 +332,7 @@ class JobManager:
         root = self._config.models_dir
         if self._config.fake or root is None:
             return {}
-        cache = root / models.CACHE_DIR
+        cache = models.cache_dir(root)
         return {"HF_HOME": str(cache / "hf"), "MFLUX_CACHE_DIR": str(cache / "mflux")}
 
     def _run(

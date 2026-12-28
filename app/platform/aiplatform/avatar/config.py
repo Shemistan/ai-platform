@@ -8,11 +8,12 @@ from pathlib import Path
 
 from aiplatform import config as platform_config
 from aiplatform.config import Config, pick
+from aiplatform.core import layout
 
 FAKES = Path(__file__).resolve().parent.parent / "fakes"
 # Так его ставит tools/setup-model.sh (ревизия SADTALKER_REVISION); там же он пишет путь в local.mk.
 DEFAULT_SADTALKER_HOME = "~/.local/share/avatar/sadtalker-cd4c046"
-WEIGHTS_DIR = "SadTalker"  # каталог весов в AIP_MODELS_DIR: checkpoints/ и gfpgan/weights/
+WEIGHTS_DIR = "SadTalker"  # каталог весов в AIP_MODELS_DIR/avatar/: checkpoints/ и gfpgan/weights/
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class AvatarConfig:
 
     @property
     def weights(self) -> Path:
-        return self.models_dir / WEIGHTS_DIR
+        return layout.place(self.models_dir, layout.AVATAR, WEIGHTS_DIR)
 
     def sadtalker_cmd(self) -> tuple[str, ...]:
         """Запуск inference.py из окружения SadTalker; в демо — фейк тем же интерпретатором, что сервис."""

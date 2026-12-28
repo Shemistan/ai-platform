@@ -14,8 +14,17 @@ def test_locate_falls_back_to_legacy_until_moved(tmp_path, monkeypatch):
     legacy.mkdir(parents=True)
     monkeypatch.setenv("NARRATOR_MODELS_DIR", str(tmp_path / "models"))
     assert models.locate("ruaccent", str(legacy)) == legacy
-    # Модели нет нигде — путь в папке моделей: туда её и скачают.
-    assert models.locate("silero", str(tmp_path / "нет")) == tmp_path / "models" / "silero"
+    # Модели нет нигде — путь в разделе tts/ папки моделей: туда её и скачают.
+    assert models.locate("silero", str(tmp_path / "нет")) == tmp_path / "models" / "tts" / "silero"
+
+
+def test_locate_prefers_tts_section_over_flat_root(tmp_path, monkeypatch):
+    """Раскладка по разделам (PRD-036): tts/ главнее корня, корень — пока модель не перенесли."""
+    monkeypatch.setenv("NARRATOR_MODELS_DIR", str(tmp_path))
+    (tmp_path / "ruaccent").mkdir()
+    assert models.locate("ruaccent") == tmp_path / "ruaccent"
+    (tmp_path / "tts" / "ruaccent").mkdir(parents=True)
+    assert models.locate("ruaccent") == tmp_path / "tts" / "ruaccent"
 
 
 def test_locate_env_overrides(tmp_path, monkeypatch):
@@ -34,7 +43,8 @@ def test_engine_paths_live_in_models_dir(tmp_path, monkeypatch):
     assert synth.espeech_dir() == tmp_path / models.ESPEECH
     assert synth.supertonic_dir() == tmp_path / models.SUPERTONIC
     assert synth.silero_path() == tmp_path / models.SILERO / "v5_5_ru.pt"
-    assert synth.vocos_dir() == tmp_path / models.VOCOS
+    # vocos нет нигде — путь в разделе tts/
+    assert synth.vocos_dir() == tmp_path / models.SECTION / models.VOCOS
 
 
 def test_whisper_source_is_folder_when_downloaded(tmp_path, monkeypatch):
