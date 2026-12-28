@@ -175,13 +175,47 @@ def _photo(config: Config, root: Path) -> list[Item]:
     return out
 
 
+# Файлы режима --distilled — те же списки, что в setup-model.sh (сверяет тест): оборванная
+# загрузка оставляет каталог, но не все файлы. У Wan готовность — подкаталог q4/.
+VIDEO_FILES = {
+    "ltx-2.3-q4": [
+        "transformer-distilled-1.1.safetensors",
+        "connector.safetensors",
+        "vae_encoder.safetensors",
+        "vae_decoder.safetensors",
+        "audio_vae.safetensors",
+        "vocoder.safetensors",
+        "spatial_upscaler_x2_v1_1.safetensors",
+    ],
+    "ltx-2.5-q4": [
+        "transformer-distilled.safetensors",
+        "connector.safetensors",
+        "text_encoder.safetensors",
+        "duration_head.safetensors",
+        "vae_encoder_conv.safetensors",
+        "vae_decoder_conv.safetensors",
+        "audio_vae.safetensors",
+        "vocoder.safetensors",
+        "spatial_upscaler_x2_v1_0.safetensors",
+        "chat_template.jinja",
+    ],
+}
+
+
+def _video_weights(model_id: str, folder: Path) -> bool:
+    files = VIDEO_FILES.get(model_id)
+    if files is None:
+        return folder.is_dir()
+    return all((folder / name).is_file() for name in files)
+
+
 def _video(config: Config, root: Path) -> list[Item]:
     cfg = video_config.load(config)
     gemma = layout.place(root, layout.VIDEO, video_models.GEMMA_DIR).is_dir()
     out = []
     for model in video_models.CATALOG:
         folder = video_models.weights_dir(model, root)
-        weights = (folder / model.subdir).is_dir()
+        weights = _video_weights(model.id, folder / model.subdir)
         detail = ""
         if weights and model.id == "ltx-2.3-q4" and not gemma:
             weights, detail = False, f"нет текстового энкодера {video_models.GEMMA_DIR}"

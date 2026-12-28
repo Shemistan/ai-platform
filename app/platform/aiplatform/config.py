@@ -67,19 +67,21 @@ def load_env_file(environ: MutableMapping[str, str]) -> Path:
 
 LOCAL_MK = "local.mk"  # app/platform/local.mk: свои пути (AIP_*), пишет и setup-model.sh; Makefile экспортирует
 _MK_LINE = re.compile(r"^(AIP_[A-Z0-9_]+)\s*[:?]?=\s*(.*)$")
+_MK_REF = re.compile(r"\$\((\w+)\)|\$\{(\w+)\}")
 
 
 def read_local_mk(path: Path) -> dict[str, str]:
     """Переменные AIP_* из local.mk так, как их видит make: значение — как есть, кавычки не снимаются
-    (`AIP_PHOTO_FLUX2_CMD="/путь/Flux2CLI"` разбирает shlex). Файла нет — пусто; последняя строка главнее."""
+    (`AIP_PHOTO_FLUX2_CMD="/путь/Flux2CLI"` разбирает shlex). `$(HOME)` и `${VAR}` раскрываются, как у make:
+    из строк выше, затем из окружения; неизвестное — пусто. Файла нет — пусто; последняя строка главнее."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}
-    out = {}
+    out: dict[str, str] = {}
     for line in lines:
         if m := _MK_LINE.match(line.strip()):
-            out[m[1]] = m[2].strip()
+            out[m[1]] = _MK_REF.sub(lambda r: out.get(r[1] or r[2]) or os.environ.get(r[1] or r[2], ""), m[2].strip())
     return out
 
 

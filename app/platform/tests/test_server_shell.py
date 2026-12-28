@@ -90,7 +90,7 @@ class NavTabsTest(PlatformCase):
         self.assertEqual(by_group["generate"][:4], ["generate", "photo", "video", "audio"])
         self.assertEqual(by_group["newsroom"], ["newsroom", "digest", "weekly", "monthly", "news", "digest-settings"])
         self.assertEqual(by_group["articles"], ["articles", "article", "post", "library"])
-        self.assertEqual(by_group["service"], ["board", "channels", "updates", "settings"])
+        self.assertEqual(by_group["service"], ["board", "channels", "updates", "models", "settings"])
         self.assertEqual([t["id"] for t in tabs if t.get("home")], ["generate", "newsroom", "articles"])
         self.assertEqual({t["group_icon"] for t in tabs if t.get("group_icon")}, {"settings"})
         self.assertEqual([t["id"] for t in tabs if t.get("default")], ["article"])

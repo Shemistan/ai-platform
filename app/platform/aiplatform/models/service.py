@@ -299,19 +299,23 @@ class ModelsModule:
         if not TOKEN_RE.fullmatch(value):
             raise bad_request("Это не похоже на токен Hugging Face: он начинается с hf_.")
         _write_env_line(self.token_file(), system.TOKEN_ENV, value)
+        if not self.platform.fake:
+            os.environ[system.TOKEN_ENV] = value
         return {"token_set": True}
 
     def drop_token(self) -> dict:
         _write_env_line(self.token_file(), system.TOKEN_ENV, None)
+        if not self.platform.fake:
+            os.environ.pop(system.TOKEN_ENV, None)
         return {"token_set": bool(self.token())}
 
     def layout_action(self, action: str) -> dict:
         root = self.root()
         if not root.is_dir():
             raise HttpError(HTTPStatus.CONFLICT, f"Папки {root} нет — переносить нечего.")
-        if busy := self._busy():
-            raise HttpError(HTTPStatus.CONFLICT, busy)
-        with self._lock:
+        with self._lock:  # тот же замок, что у install: загрузка не начнётся посреди переноса
+            if busy := self._busy():
+                raise HttpError(HTTPStatus.CONFLICT, busy)
             result = layout_module.apply(root) if action == "apply" else layout_module.undo(root)
         return result | {"state": self.state()}
 

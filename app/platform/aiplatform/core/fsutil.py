@@ -27,7 +27,8 @@ def atomic_write(path: Path, data: bytes | str, *, mode: int | None = None, dura
     tmp = tmp_path(path)
     raw = data.encode("utf-8") if isinstance(data, str) else data
     try:
-        with open(tmp, "wb") as fh:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        with os.fdopen(os.open(tmp, flags, 0o666 if mode is None else mode), "wb") as fh:
             fh.write(raw)
             if durable:
                 fh.flush()

@@ -90,10 +90,95 @@ class LayoutMoveTest(unittest.TestCase):
         self.assertEqual([c["from"] for c in result["conflicts"]], ["ruaccent"])
         self.assertTrue((self.root / "ruaccent" / "w.bin").is_file())
 
-    def test_journal_cannot_point_outside_root(self):
-        (self.root / layout_module.JOURNAL).write_text(json.dumps({"moves": [["../x", "photo/x"]]}))
-        with self.assertRaises(ValueError):
-            layout_module.undo(self.root)
+    def test_journal_steps_outside_project_are_skipped(self):
+        (self.root / "precious").mkdir()
+        steps = [["../x", "photo/x"], ["01_photo", "photo/01_photo"], ["precious", "voices"]]
+        (self.root / layout_module.JOURNAL).write_text(json.dumps({"moves": steps}))
+        result = layout_module.undo(self.root)
+        self.assertEqual(result["moved"], [])
+        self.assertEqual(len(result["conflicts"]), 3)
+        self.assertTrue((self.root / "precious").is_dir() and (self.root / "01_photo").is_dir())
+
+    def test_symlink_is_not_moved_and_its_target_stays(self):
+        (self.root / "voices" / "me.wav").write_bytes(b"v")
+        (self.root / "loras").symlink_to(self.root / "voices")
+        outside = tempfile.TemporaryDirectory(dir=TMP_ROOT)
+        self.addCleanup(outside.cleanup)
+        (self.root / "silero").symlink_to(outside.name)
+        result = layout_module.apply(self.root)
+        self.assertEqual({c["from"] for c in result["conflicts"]}, {"loras", "silero"})
+        self.assertTrue((self.root / "voices" / "me.wav").is_file(), "голос человека на месте")
+        self.assertTrue((self.root / "loras").is_symlink())
+        self.assertEqual(len(layout_module.journal(self.root)), 6, "остальное перенесено и записано")
+
+    def test_failure_midway_still_writes_journal(self):
+        real = layout_module.os.rename
+        calls = []
+
+        def flaky(src, dst):
+            calls.append(src)
+            if len(calls) == 2:
+                raise OSError(5, "Input/output error")
+            real(src, dst)
+
+        with mock.patch.object(layout_module.os, "rename", flaky):
+            result = layout_module.apply(self.root)
+        self.assertEqual(len(result["moved"]), 5)
+        self.assertEqual(len(layout_module.journal(self.root)), 5)
+        layout_module.undo(self.root)
+        self.assertFalse((self.root / layout_module.JOURNAL).exists())
+
+    def test_klein_encoder_moves_only_together_with_flux2cli(self):
+        (self.root / "photo" / "models").mkdir(parents=True)
+        plan = layout_module.plan(self.root)
+        self.assertNotIn("flux2-swift-mlx", [a for a, _ in plan.moves])
+        self.assertEqual({c["from"] for c in plan.conflicts}, {"models", "flux2-swift-mlx"})
+
+
+class VideoReadyTest(unittest.TestCase):
+    def test_partial_ltx_download_is_not_ready(self):
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            folder = Path(tmp)
+            files = catalog.VIDEO_FILES["ltx-2.5-q4"]
+            for name in files[:-1]:
+                (folder / name).write_bytes(b"x")
+            self.assertFalse(catalog._video_weights("ltx-2.5-q4", folder))
+            (folder / files[-1]).write_bytes(b"x")
+            self.assertTrue(catalog._video_weights("ltx-2.5-q4", folder))
+
+    def test_video_files_match_setup_script(self):
+        script = (Path(__file__).resolve().parents[1] / "tools" / "setup-model.sh").read_text(encoding="utf-8")
+        for model_id, files in catalog.VIDEO_FILES.items():
+            block = re.search(rf"^\s+{re.escape(model_id)}\)\n(.*?);;", script, re.M | re.S).group(1)
+            listed = re.search(r'files="([^"]*)"', block).group(1).split()
+            self.assertEqual(listed, files, model_id)
+
+
+class LocalMkTest(unittest.TestCase):
+    def test_make_references_are_expanded(self):
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            mk = Path(tmp) / "local.mk"
+            mk.write_text("AIP_A=/x\nAIP_B=$(AIP_A)/y ${HOME}/z $(NOPE_UNSET_VAR)end\n")
+            with mock.patch.dict(config_module.os.environ, {"HOME": "/home/me"}):
+                values = config_module.read_local_mk(mk)
+            self.assertEqual(values["AIP_B"], "/x/y /home/me/z end")
+
+    def test_secret_file_is_private_from_creation(self):
+        from aiplatform.core import fsutil
+
+        with tempfile.TemporaryDirectory(dir=TMP_ROOT) as tmp:
+            target = Path(tmp) / "secret"
+            seen = []
+            real = fsutil.os.replace
+
+            def spy(src, dst):
+                seen.append(Path(src).stat().st_mode & 0o777)
+                real(src, dst)
+
+            with mock.patch.object(fsutil.os, "replace", spy):
+                fsutil.atomic_write(target, "K=v\n", mode=0o600)
+            self.assertEqual(seen, [0o600])
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
 
 class RootFromSettingsTest(unittest.TestCase):

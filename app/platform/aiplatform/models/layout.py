@@ -83,8 +83,15 @@ def _size(path: Path) -> int:
     return total
 
 
+# Переезжают только вместе: Flux2CLI ищет энкодер в models/ рядом с flux2-swift-mlx.
+TOGETHER = ({photo_models.FLUX2_DIR, FLUX2_ENCODERS},)
+
+
 def plan(root: Path, sizes: bool = True) -> Plan:
-    """Что перенести из корня по разделам и что в корне чужое. Папки нет — пустой план."""
+    """Что перенести из корня по разделам и что в корне чужое. Папки нет — пустой план.
+
+    Ссылки не переносятся: os.rename по ссылке увёл бы то, на что она указывает, или сломал
+    относительный путь. Из пары TOGETHER при конфликте одной не едет и вторая."""
     out = Plan()
     if not root.is_dir():
         return out
@@ -92,14 +99,24 @@ def plan(root: Path, sizes: bool = True) -> Plan:
     for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
         name = entry.name
         section = names.get(name)
-        if section is not None:
+        if section is not None and entry.is_symlink():
+            out.conflicts.append({"from": name, "to": f"{section}/{name}", "why": "это ссылка — перенеси руками"})
+        elif section is not None:
             target = root / section / name
-            if target.exists():
+            if target.exists() or target.is_symlink():
                 out.conflicts.append({"from": name, "to": f"{section}/{name}", "why": "в разделе уже есть такая папка"})
             else:
                 out.moves.append((name, f"{section}/{name}"))
         elif name not in KEEP and not name.startswith("."):
-            out.extras.append({"name": name, "gb": round(_size(entry) / 1e9, 1) if sizes else None})
+            gb = round(_size(entry) / 1e9, 1) if sizes and not entry.is_symlink() else None
+            out.extras.append({"name": name, "gb": gb})
+    blocked = {c["from"] for c in out.conflicts}
+    for group in TOGETHER:
+        if group & blocked:
+            for src, dst in [m for m in out.moves if m[0] in group]:
+                out.moves.remove((src, dst))
+                why = "едет только вместе с " + ", ".join(sorted(group - {src}))
+                out.conflicts.append({"from": src, "to": dst, "why": why})
     return out
 
 
@@ -113,33 +130,56 @@ def journal(root: Path) -> list[tuple[str, str]]:
 
 
 def _inside(root: Path, rel: str) -> Path:
-    """Путь из журнала — только внутри корня: чужой журнал не уведёт переименование наружу."""
-    path = (root / rel).resolve()
-    if root.resolve() not in path.parents:
+    """Путь внутри корня: без «..», абсолютных путей и ссылок по дороге. Последний элемент не
+    раскрывается — rename двигает именно его, а не то, на что он мог бы указывать."""
+    parts = Path(rel).parts
+    if not parts or Path(rel).is_absolute() or ".." in parts:
+        raise ValueError(f"путь вне папки моделей: {rel}")
+    path = root / rel
+    real_root = root.resolve()
+    parent = path.parent.resolve()
+    if parent != real_root and real_root not in parent.parents:
         raise ValueError(f"путь вне папки моделей: {rel}")
     return path
 
 
+def _step_ok(src: str, dst: str) -> bool:
+    """Шаг журнала — только «имя из проекта → его раздел»: чужой журнал не переименует что попало."""
+    section = known().get(src)
+    return section is not None and dst == f"{section}/{src}"
+
+
+def _write_journal(root: Path, steps: list[tuple[str, str]]) -> None:
+    if steps:
+        text = json.dumps({"moves": steps, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False, indent=2)
+        atomic_write(root / JOURNAL, text + "\n")
+    else:
+        (root / JOURNAL).unlink(missing_ok=True)
+
+
 def apply(root: Path) -> dict:
-    """Переносит всё по плану. Возвращает сделанные шаги и конфликты; журнал — для отката."""
+    """Переносит всё по плану. Возвращает сделанные шаги и конфликты; журнал — для отката.
+    Журнал пишется и при сбое посередине: сделанное всегда можно вернуть."""
     current = plan(root, sizes=False)
     done: list[tuple[str, str]] = []
     failed: list[dict] = list(current.conflicts)
-    for src, dst in current.moves:
-        source, target = _inside(root, src), _inside(root, dst)
-        try:
-            target.parent.mkdir(exist_ok=True)
-            if target.exists():
-                failed.append({"from": src, "to": dst, "why": "в разделе уже есть такая папка"})
-                continue
-            os.rename(source, target)
-            done.append((src, dst))
-        except OSError as exc:
-            failed.append({"from": src, "to": dst, "why": exc.strerror or str(exc)})
-    if done:
-        steps = journal(root) + done
-        text = json.dumps({"moves": steps, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False, indent=2)
-        atomic_write(root / JOURNAL, text + "\n")
+    try:
+        for src, dst in current.moves:
+            try:
+                source, target = _inside(root, src), _inside(root, dst)
+                if source.is_symlink():
+                    raise ValueError("это ссылка — перенеси руками")
+                target.parent.mkdir(exist_ok=True)
+                if target.exists() or target.is_symlink():
+                    failed.append({"from": src, "to": dst, "why": "в разделе уже есть такая папка"})
+                    continue
+                os.rename(source, target)
+                done.append((src, dst))
+            except (OSError, ValueError) as exc:
+                failed.append({"from": src, "to": dst, "why": getattr(exc, "strerror", None) or str(exc)})
+    finally:
+        if done:
+            _write_journal(root, journal(root) + done)
     return {"moved": [{"from": a, "to": b} for a, b in done], "conflicts": failed}
 
 
@@ -148,24 +188,21 @@ def undo(root: Path) -> dict:
     steps = journal(root)
     back: list[tuple[str, str]] = []
     failed: list[dict] = []
-    for src, dst in reversed(steps):
-        source, target = _inside(root, src), _inside(root, dst)
-        if source.exists() or not target.exists():
-            failed.append({"from": dst, "to": src, "why": "на старом месте уже что-то есть или папку убрали"})
-            continue
-        try:
-            os.rename(target, source)
-            back.append((dst, src))
-        except OSError as exc:
-            failed.append({"from": dst, "to": src, "why": exc.strerror or str(exc)})
-    undone = {(dst, src) for src, dst in back}
-    left = [step for step in steps if step not in undone]
-    if left:
-        text = json.dumps({"moves": left, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False, indent=2)
-        atomic_write(root / JOURNAL, text + "\n")
-    else:
-        (root / JOURNAL).unlink(missing_ok=True)
+    try:
+        for src, dst in reversed(steps):
+            try:
+                if not _step_ok(src, dst):
+                    raise ValueError("шаг не из проекта — пропущен")
+                source, target = _inside(root, src), _inside(root, dst)
+                if source.exists() or source.is_symlink() or not target.exists() or target.is_symlink():
+                    raise ValueError("на старом месте уже что-то есть или папку убрали")
+                os.rename(target, source)
+                back.append((src, dst))
+            except (OSError, ValueError) as exc:
+                failed.append({"from": dst, "to": src, "why": getattr(exc, "strerror", None) or str(exc)})
+    finally:
+        _write_journal(root, [step for step in steps if step not in set(back)])
     for section in layout.SECTIONS:  # пустые разделы, созданные переносом, убираем
         with contextlib.suppress(OSError):
             (root / section).rmdir()
-    return {"moved": [{"from": a, "to": b} for a, b in back], "conflicts": failed}
+    return {"moved": [{"from": b, "to": a} for a, b in back], "conflicts": failed}

@@ -298,7 +298,7 @@ class App:
         models = self.models_dir()
         if models is not None and not models.is_dir():
             out.append(
-                f"Папка моделей {models} не найдена — внешний диск не подключён? "
+                f"Папка моделей {models} не найдена — внешний диск не примонтирован? "
                 "Подключи его или выбери папку во вкладке «Модели» (Сервис → Модели)."
             )
         for module in self.modules.values():

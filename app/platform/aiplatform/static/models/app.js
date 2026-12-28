@@ -170,6 +170,7 @@ async function install(body) {
     await refresh();
   } catch (err) {
     showError(err.message);
+    toast(err.message, "danger"); // кнопка может быть далеко внизу — плашка наверху не видна
   }
 }
 
@@ -179,13 +180,20 @@ function renderTasks(tasks) {
   fill($("tasks"), ...tasks.filter((t, i) => active(t) || i === 0).map((t) => taskCard(t, { full: true, onCancel: active(t) ? () => cancel(t) : null })));
 }
 
+const followed = new Set();
+
 function follow(task) {
+  if (followed.has(task.id)) return;
+  followed.add(task.id);
   followTask(`${API}/tasks/${task.id}`, (t) => {
     const others = (view.state?.tasks || []).filter((x) => x.id !== t.id);
     renderTasks([t, ...others]);
   })
-    .then(refresh)
-    .catch(() => refresh());
+    .catch(() => {})
+    .finally(() => {
+      followed.delete(task.id);
+      refresh();
+    });
 }
 
 // --- порядок в папке ---

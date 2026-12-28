@@ -15,6 +15,7 @@ from pathlib import Path
 from aiplatform.avatar import config as avatar_config
 from aiplatform.avatar import models as avatar_models
 from aiplatform.core import layout
+from aiplatform.models import catalog
 from aiplatform.montage import asr
 from aiplatform.photo import models as photo_models
 from aiplatform.video import models as video_models
@@ -32,7 +33,10 @@ def install(root: Path, model_id: str) -> bool:
         return True
     video = next((m for m in video_models.CATALOG if m.id == model_id), None)
     if video:
-        (video_models.weights_dir(video, root) / video.subdir).mkdir(parents=True, exist_ok=True)
+        folder = video_models.weights_dir(video, root) / video.subdir
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in catalog.VIDEO_FILES.get(video.id, ()):
+            touch(folder / name)
         if video.id == "ltx-2.3-q4":
             layout.place(root, layout.VIDEO, video_models.GEMMA_DIR).mkdir(parents=True, exist_ok=True)
         return True
