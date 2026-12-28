@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
 
+from aiplatform import config as config_module
 from aiplatform.config import Config, pick
 from aiplatform.core.http import HttpError
 
@@ -210,4 +211,8 @@ def load(config: Config) -> Narrator:
     cmd = tuple(shlex.split(pick(config.env, "AIP_NARRATE_CMD", default=str(home / "narrate"))))
     # Реестр платформы (вкладка «Обновления») — и для пометок в подписях narrator.
     own = pick(config.env, REGISTRY_ENV, default=str(config.data_dir / REGISTRY_FILE))
-    return Narrator(cmd, home, {REGISTRY_ENV: own})
+    extra = {REGISTRY_ENV: own}
+    # Корень папки моделей — тот же, что у платформы (вкладка «Модели», PRD-036).
+    if models := pick(config.env, config_module.NARRATOR_MODELS_ENV):
+        extra[config_module.NARRATOR_MODELS_ENV] = models
+    return Narrator(cmd, home, extra)

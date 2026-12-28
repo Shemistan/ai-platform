@@ -84,4 +84,4 @@ def test_fetch_script_rejects_tampered_silero(tmp_path):
     done = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 1, done.stdout + done.stderr
     assert "контрольная сумма" in done.stderr
-    assert list((models / "silero").iterdir()) == []
+    assert list((models / "tts" / "silero").iterdir()) == []  # новое — в раздел tts/ (PRD-036)

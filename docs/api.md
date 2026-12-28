@@ -113,6 +113,7 @@
 | `news` | `sources` (`collect`), `failed` (`rescue`), `top`, `reviews`, `tasks/<id>` |
 | `settings` | `state`, `toggle`, `section/<name>`, `cleanup` (`run`), `notify-test` |
 | `updates` | `voice-models`, `models/check`, `registry` и действия, `tasks/<id>` |
+| `models` | `state`, `check` (`{path}` — отчёт по любой папке без сохранения), `root` (`{path}` — сохранить; 400 — нет папки или диск не подключён), `restart` (202; 409 — занят GPU или идёт загрузка), `install` (`{ids}` или `{set: missing\|recommended}`; 202; 409 — нет места, без токена только закрытые, уже идёт), `tasks/<id>` (`cancel`), `token` (`{token}`), `token/delete`, `layout` (`GET` — план), `layout/<apply\|undo>` |
 
 Устаревшие адреса работают как алиасы, новые клиенты их не используют:
 

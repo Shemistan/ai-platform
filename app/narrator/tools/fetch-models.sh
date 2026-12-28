@@ -15,6 +15,22 @@ if [ ! -d "$MODELS" ]; then
 fi
 echo "папка моделей: $MODELS"
 
+# Раздел tts/ (PRD-036), как locate() в src/narrator/models.py: уже скачанное в корень
+# папки (раскладка до разделов) не качаем заново, новое кладём в tts/.
+place() {
+  if [ -e "$MODELS/tts/$1" ] || [ ! -e "$MODELS/$1" ]; then
+    echo "$MODELS/tts/$1"
+  else
+    echo "$MODELS/$1"
+  fi
+}
+SILERO="$(place silero)"
+RUACCENT="$(place ruaccent)"
+SUPERTONIC="$(place supertonic3)"
+WHISPER="$(place faster-whisper-small)"
+ESPEECH="$(place ESpeech-TTS-1_RL-V2)"
+VOCOS="$(place vocos-mel-24khz)"
+
 # Версии закреплены (SEC-011): huggingface_hub — как в uv.lock, у каждой модели —
 # коммит репозитория (--revision), у Silero — sha256 файла. Подмена файла на
 # зеркале или в репозитории модели не дойдёт до загрузки: веса — исполняемый код.
@@ -37,32 +53,32 @@ check_sha256() {
   fi
 }
 
-if [ ! -s "$MODELS/silero/v5_5_ru.pt" ]; then
+if [ ! -s "$SILERO/v5_5_ru.pt" ]; then
   echo "== Silero TTS v5.5 (движок silero, лицензия CC BY-NC)"
-  mkdir -p "$MODELS/silero"
-  curl -L --fail -o "$MODELS/silero/v5_5_ru.pt.part" https://models.silero.ai/models/tts/ru/v5_5_ru.pt
-  check_sha256 "$MODELS/silero/v5_5_ru.pt.part" "$SILERO_SHA256"
-  mv "$MODELS/silero/v5_5_ru.pt.part" "$MODELS/silero/v5_5_ru.pt"
+  mkdir -p "$SILERO"
+  curl -L --fail -o "$SILERO/v5_5_ru.pt.part" https://models.silero.ai/models/tts/ru/v5_5_ru.pt
+  check_sha256 "$SILERO/v5_5_ru.pt.part" "$SILERO_SHA256"
+  mv "$SILERO/v5_5_ru.pt.part" "$SILERO/v5_5_ru.pt"
 fi
 
 echo "== RUAccent turbo3.1 (ударения и омографы) и морфоанализатор koziev"
 hf ruaccent/accentuator --revision "$REV_RUACCENT" \
   --include "dictionary/*" "nn/nn_accent/*" "nn/nn_omograph/turbo3.1/*" \
   "nn/nn_stress_usage_predictor/*" "nn/nn_yo_homograph_resolver/*" "koziev/*" \
-  --local-dir "$MODELS/ruaccent"
+  --local-dir "$RUACCENT"
 
-if [ ! -d "$MODELS/supertonic3/onnx" ]; then
+if [ ! -d "$SUPERTONIC/onnx" ]; then
   echo "== Supertonic 3 (движок supertonic)"
   NARRATOR_MODELS_DIR="$MODELS" "$(dirname "$0")/../narrate" setup
 fi
 
 echo "== faster-whisper small (проверка озвучки распознаванием)"
-hf Systran/faster-whisper-small --revision "$REV_WHISPER" --local-dir "$MODELS/faster-whisper-small"
+hf Systran/faster-whisper-small --revision "$REV_WHISPER" --local-dir "$WHISPER"
 
 if [ "$1" != "--no-espeech" ]; then
   echo "== ESpeech-TTS-1 RL-V2 (F5-TTS для русского, 2,7 ГБ) и вокодер"
-  hf ESpeech/ESpeech-TTS-1_RL-V2 --revision "$REV_ESPEECH" --local-dir "$MODELS/ESpeech-TTS-1_RL-V2"
-  hf charactr/vocos-mel-24khz --revision "$REV_VOCOS" --local-dir "$MODELS/vocos-mel-24khz"
+  hf ESpeech/ESpeech-TTS-1_RL-V2 --revision "$REV_ESPEECH" --local-dir "$ESPEECH"
+  hf charactr/vocos-mel-24khz --revision "$REV_VOCOS" --local-dir "$VOCOS"
 fi
 
 echo "Готово. Скажи агенту, что модели скачаны."

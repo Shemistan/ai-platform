@@ -85,6 +85,22 @@ set_setting() {
 
 SAVED_DIR="$(sed -n 's/^AIP_MODELS_DIR=//p' "$SETTINGS" 2>/dev/null | tail -1)"
 MODELS_DIR="${AIP_MODELS_DIR:-${SAVED_DIR:-$DEFAULT_MODELS_DIR}}"
+# Папка из вкладки «Модели» главнее AIP_MODELS_DIR — как у сервиса: ставим туда, где он ищет.
+CHOSEN_DIR="$("$PYTHON" -m aiplatform.models.root get 2>/dev/null || true)"
+if [ -n "$CHOSEN_DIR" ] && [ "$CHOSEN_DIR" != "$MODELS_DIR" ]; then
+  echo "→ папка моделей из вкладки «Модели»: $CHOSEN_DIR (вместо $MODELS_DIR)"
+  MODELS_DIR="$CHOSEN_DIR"
+fi
+
+# Раскладка по разделам (PRD-036), как aiplatform/core/layout.py: <корень>/<раздел>/<имя>, если он есть;
+# иначе старое место <корень>/<имя>, если есть оно; иначе новое — туда и ставим.
+place() {
+  if [ -e "$MODELS_DIR/$1/$2" ] || [ ! -e "$MODELS_DIR/$2" ]; then
+    echo "$MODELS_DIR/$1/$2"
+  else
+    echo "$MODELS_DIR/$2"
+  fi
+}
 
 # Перенос всех весов на другой диск: каталоги переезжают целиком (mv), local.mk
 # получает новый AIP_MODELS_DIR. Совпадающие имена в цели — отказ до переноса.
@@ -104,6 +120,7 @@ move_models() {
   find "$from" -mindepth 1 -maxdepth 1 -exec mv {} "$to/" \;
   rmdir "$from" 2>/dev/null || true
   set_setting AIP_MODELS_DIR "$to"
+  "$PYTHON" -m aiplatform.models.root set "$to" || true  # выбор во вкладке, если был, — туда же
   echo "✓ веса в $to, AIP_MODELS_DIR записан в $(pwd)/$SETTINGS"
 }
 
@@ -196,15 +213,15 @@ ensure_metallib() {
 }
 
 # Текстовый энкодер Klein: Flux2CLI (swift-transformers) держит его рядом с --models-dir —
-# в AIP_MODELS_DIR/models/<repo> — и без него качает ~5 ГБ на первой генерации.
+# в <каталог над flux2-swift-mlx>/models/<repo> — и без него качает ~5 ГБ на первой генерации.
 preload_encoder() {
   repo="$1"
   [ "$repo" != "-" ] || return 0
-  target="$MODELS_DIR/models/$repo"
+  target="$(dirname "$(place photo flux2-swift-mlx)")/models/$repo"
   ! ls "$target"/*.safetensors >/dev/null 2>&1 || return 0
   install_mflux  # в окружении mflux есть hf
   echo "→ скачиваю текстовый энкодер $repo в $target"
-  HF_HOME="$MODELS_DIR/.photogen-cache/hf" "$MFLUX_ENV/bin/hf" download "$repo" --local-dir "$target" >/dev/null ||
+  HF_HOME="$(place photo .photogen-cache)/hf" "$MFLUX_ENV/bin/hf" download "$repo" --local-dir "$target" >/dev/null ||
     fail "энкодер $repo не скачался (нужна сеть к Hugging Face)"
 }
 
@@ -230,7 +247,8 @@ prequantize() {
 install_photo() {
   # shellcheck disable=SC2046
   set -- $(echo "$PHOTO_CATALOG" | grep "^$1 ")
-  id="$1" backend="$2" dir="$MODELS_DIR/$3" marker="$MODELS_DIR/$3/$4" source="$5" quant="$6" encoder="$7"
+  id="$1" backend="$2" dir="$(place photo "$3")" source="$5" quant="$6" encoder="$7"
+  marker="$dir/$4"
   if [ -f "$marker" ]; then
     # Веса на внешнем диске переживают смену машины, а пайплайн в ~/.local/share — нет.
     # Поставленной раньше FLUX.2 докладываем то, чего старый скрипт не ставил.
@@ -246,7 +264,7 @@ install_photo() {
     return 0
   fi
   # Всё, что пайплайны кэшируют сами, ложится рядом с весами — как у сервиса при генерации.
-  cache="$MODELS_DIR/.photogen-cache"
+  cache="$(place photo .photogen-cache)"
   if [ "$backend" = "mflux" ]; then
     install_mflux
     echo "→ скачиваю веса $source в $dir"
@@ -313,7 +331,8 @@ install_video() {
         duration_head.safetensors vae_encoder_conv.safetensors vae_decoder_conv.safetensors audio_vae.safetensors
         vocoder.safetensors spatial_upscaler_x2_v1_0.safetensors chat_template.jinja" ;;
   esac
-  dir="$MODELS_DIR/${repo#*/}"
+  dir="$(place video "${repo#*/}")"
+  gemma_dir="$(place video "$GEMMA_NAME")"
   command -v ffmpeg >/dev/null 2>&1 || fail "нужен ffmpeg: brew install ffmpeg-full"
   install_ltx  # в его окружении есть hf — им и качаем веса
 
@@ -334,9 +353,9 @@ install_video() {
 $(token_help "https://huggingface.co/$repo" "$id")"
   }
   # Энкодер LTX-2.3 кладём рядом с весами; уже скачанный в кэш Hugging Face не дублируем.
-  if [ -n "$need_gemma" ] && [ ! -d "$MODELS_DIR/$GEMMA_NAME" ] && [ ! -d "$GEMMA_CACHE/snapshots" ]; then
+  if [ -n "$need_gemma" ] && [ ! -d "$gemma_dir" ] && [ ! -d "$GEMMA_CACHE/snapshots" ]; then
     echo "→ скачиваю текстовый энкодер $GEMMA_REPO"
-    (cd "$LTX_SRC" && uv run hf download "$GEMMA_REPO" --local-dir "$MODELS_DIR/$GEMMA_NAME" >/dev/null)
+    (cd "$LTX_SRC" && uv run hf download "$GEMMA_REPO" --local-dir "$gemma_dir" >/dev/null)
   fi
   # Запускатель Wan: копия исходников из каталога весов и своё окружение uv.
   if [ "$id" = wan-2.2-t2v-q4 ]; then
@@ -359,7 +378,7 @@ fetch() {
 }
 
 install_sadtalker() {
-  dir="$MODELS_DIR/SadTalker"
+  dir="$(place avatar SadTalker)"
   command -v ffmpeg >/dev/null 2>&1 || fail "нужен ffmpeg: brew install ffmpeg-full"
   if [ ! -f "$SADTALKER_SRC/inference.py" ]; then
     echo "→ скачиваю SadTalker $(printf %.7s "$SADTALKER_REVISION") в $SADTALKER_SRC"

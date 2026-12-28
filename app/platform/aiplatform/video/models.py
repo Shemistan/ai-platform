@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from aiplatform.core import layout
 from aiplatform.video import timeline
 
 
@@ -38,6 +39,11 @@ CUSTOM_ID = "custom"
 GEMMA_DIR = "gemma-3-12b-it-4bit"  # сюда setup-model.sh кладёт текстовый энкодер LTX-2.3
 
 
+def weights_dir(model: Model, models_dir: Path) -> Path:
+    """Каталог весов в разделе video/ (до переноса — в корне, core/layout.py); имя — хвост репозитория."""
+    return layout.place(models_dir, layout.VIDEO, model.repo.rsplit("/", 1)[1])
+
+
 @dataclass(frozen=True)
 class Available:
     id: str
@@ -68,7 +74,7 @@ def resolve(*, models_dir: Path | None, explicit: str, fake: bool) -> list[Avail
     explicit_dir = Path(explicit).expanduser() if explicit else None
     matched = not explicit
     for model in CATALOG:
-        local = models_dir / model.repo.rsplit("/", 1)[1] / model.subdir if models_dir else None
+        local = weights_dir(model, models_dir) / model.subdir if models_dir else None
         if explicit == model.repo and model.pipeline == "ltx":
             matched, path, installed = True, model.repo, True  # пайплайн скачает репозиторий сам
         elif local is not None and local.is_dir():

@@ -40,9 +40,10 @@ WebFetch и WebSearch, `source.md`, аннотации в базе пишут п
   `src/narrator/voices/`, живой голос (Shem) — только `<папка моделей>/voices/`
   с записью о согласии `<имя>.consent.json`, в репозитории его нет
   (`docs/voice-consent.md`); перезаписанные человеком — там же.
-- Модели — `/Volumes/External SSD/local_models` (`$NARRATOR_MODELS_DIR`,
-  пути — `src/narrator/models.py`). Скачивает и переносит их человек:
-  вкладка «Обновления» платформы или `make models`, `make move-models`.
+- Модели — раздел `tts/` папки моделей `/Volumes/External SSD/local_models`
+  (`$NARRATOR_MODELS_DIR`, пути — `src/narrator/models.py`; до переноса — корень).
+  Скачивает и раскладывает их человек: вкладка «Модели» платформы или
+  `make models`, `make move-models`.
 - Сырой текст в произношение переводит `src/narrator/normalize.py`.
   Посмотреть результат — `./narrate normalize <файл>`.
 - Данные — `library/` (статьи, `news/news.db`, `telegram.json`),

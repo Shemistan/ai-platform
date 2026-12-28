@@ -89,7 +89,7 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 ## Маршруты
 
 <!-- gate:begin api-routes -->
-Маршрутов: 251. Собрано `python3 tools/api_routes.py` — руками не править.
+Маршрутов: 262. Собрано `python3 tools/api_routes.py` — руками не править.
 
 ### Общие
 
@@ -224,6 +224,24 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 | POST | `/api/library/unsent/{mode}` | — | JSON 202 | `{mode}`: send, mark |
 | GET | `/api/library/tasks/{task_id}` | — | JSON | — |
 | POST | `/api/library/tasks/{task_id}/cancel` | — | JSON | — |
+
+### `models`
+
+Код: `app/platform/aiplatform/models/service.py`
+
+| Метод | Путь | Тело / query | Ответ | Что делает |
+|---|---|---|---|---|
+| GET | `/api/models/state` | — | JSON | — |
+| POST | `/api/models/check` | JSON | JSON | — |
+| POST | `/api/models/root` | JSON | JSON | — |
+| POST | `/api/models/restart` | — | JSON 202 | — |
+| POST | `/api/models/install` | JSON | JSON 202 | — |
+| GET | `/api/models/tasks/{task_id}` | — | JSON | — |
+| POST | `/api/models/tasks/{task_id}/cancel` | — | JSON | — |
+| POST | `/api/models/token` | JSON | JSON | — |
+| POST | `/api/models/token/delete` | — | JSON | — |
+| GET | `/api/models/layout` | — | JSON | План переноса; размеры чужих папок (обход всего дерева) — только для рабочей папки и с кэшем |
+| POST | `/api/models/layout/{action}` | — | JSON | `{action}`: apply, undo |
 
 ### `montage`
 

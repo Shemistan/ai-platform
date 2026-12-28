@@ -4,7 +4,8 @@
 голоса — выключенное пропадает из выбора во всех вкладках и сценариях и не
 принимается в запросах), расписание дайджеста, уведомления (и чат владельца
 в Telegram), обновление отклика каналов, уборка старых данных и лимиты
-времени процессов (`timeouts`, только руками в файле). Файл читается при каждом обращении
+времени процессов (`timeouts`, только руками в файле), папка моделей (`models_dir`, вкладка
+«Модели»). Файл читается при каждом обращении
 (с кэшем по mtime), поэтому ручная правка подхватывается без перезапуска.
 """
 
@@ -119,6 +120,8 @@ def _empty() -> dict:
         "registry": {"auto_check": True, "max_age_days": REGISTRY_MAX_AGE_DAYS},
         # Лимиты времени процессов по виду (runner.LIMITS), минуты: {"llm": {"total": 10, "idle": 5}}.
         "timeouts": {},
+        # Папка моделей, выбранная во вкладке «Модели» (PRD-036): главнее AIP_MODELS_DIR; "" — не выбрана.
+        "models_dir": "",
     }
 
 
@@ -204,6 +207,9 @@ def normalize(raw: object) -> dict:
     # Чат владельца задан — уведомления включены, пока человек явно не выключил.
     out["notify"]["enabled"] = _flag(notify.get("enabled"), bool(out["notify"]["telegram_chat"]))
     out["timeouts"] = _timeouts(raw.get("timeouts") if isinstance(raw, dict) else None)
+    models_dir = raw.get("models_dir") if isinstance(raw, dict) else None
+    if isinstance(models_dir, str) and models_dir.startswith("/") and "\n" not in models_dir:
+        out["models_dir"] = models_dir.rstrip("/") or "/"
     out["stats"]["auto"] = _flag(_section(raw, "stats").get("auto"), True)
     cleanup = _section(raw, "cleanup")
     out["cleanup"]["auto"] = _flag(cleanup.get("auto"), True)

@@ -1,8 +1,7 @@
 # Карта проекта
 
-Общий контекст для агента: что это, из чего состоит, где что лежит. CLAUDE.md
-импортирует этот файл — он в контексте любой сессии. Читать репозиторий,
-чтобы «понять проект», не нужно: начни отсюда и открывай только нужные файлы.
+Общий контекст для агента: что это, из чего состоит, где что лежит. CLAUDE.md импортирует этот файл — он
+в контексте любой сессии. Репозиторий целиком не читай: начни отсюда и открывай только нужные файлы.
 
 **Держи карту живой.** Фича добавила или убрала модуль, вкладку, сценарий,
 шаг студии, ADR, сервис, команду или файл данных — правь эту карту в том же
@@ -17,9 +16,9 @@
 тексты, промпты, слайды и судья — LLM через `claude -p` (ADR 0006).
 Публикация: Telegram ботом, YouTube/TikTok/VK — ручной пакет (ADR 0008).
 
-- Живой сервис: `http://127.0.0.1:8780`, автозапуск launchd
-  (`com.aiplatform.server.plist`), деплой с тега в `~/apps/aiplatform`.
-- Веса моделей: `AIP_MODELS_DIR` (у человека `/Volumes/External SSD/local_models`).
+- Живой сервис: `http://127.0.0.1:8780`, launchd (`com.aiplatform.server.plist`), деплой с тега в `~/apps/aiplatform`.
+- Веса: папка из «Модели» (`models_dir`) или `AIP_MODELS_DIR` (`/Volumes/External SSD/local_models`); разделы
+  `photo/ video/ asr/ tts/ avatar/` + `voices/`, поиск — раздел, затем корень (`core/layout.py`, ADR 0014).
 - Данные: `AIP_DATA_DIR` (умолчание `~/Library/Application Support/aiplatform`, старое `app/platform/data`;
   SSD — `make migrate-data TO=`, без тома не стартует). Файлы, без БД (ADR 0007).
 
@@ -66,12 +65,13 @@
 | `news/` | `/api/news/` | источники, главное за день, добор упавших, обзоры недели/месяца |
 | `channels/` | `/api/channels/` | каналы публикации (`channels.json`, `store.py`), бот, подписчики, `narrate bot serve` |
 | `updates/` | `/api/updates/` | версии моделей (PyPI/GitHub/HF), реестр запрещённых организаций и иноагентов |
+| `models/` | `/api/models/` | «Модели»: папка моделей, что найдено по разделам (`catalog.py`), загрузка недостающего скриптами (`setup-model.sh`, `make models` движка), что нужно на Mac (`system.py`), токен HF в `.env`, перенос по разделам с откатом (`layout.py`), перезапуск `os.execv` (PRD-036) |
 | `settings/` | `/api/settings/` | `settings.json`: выключенные модели (фото, видео, расшифровка)/голоса, состояние диктора и HyperFrames, расписание, уведомления, уборка, умолчания дайджеста (`digest_defaults`, PRD-034; `evening` — «Собирать с вечера») |
 | `core/` | — | общие механизмы (ниже) |
 | `fakes/` | — | имитации CLI для `make demo` и тестов (`fake_narrate.py`, `fake_gen.py`, `fake_ltx.py`, `fake_sadtalker.py`, `fake_llm.py`…) |
 | `static/` | — | фронтенд (ниже) |
 
-`core/`: `gate.py` GPU-замок, одна тяжёлая модель за раз (ADR 0004) · `narrator.py`
+`core/`: `gate.py` GPU-замок, одна тяжёлая модель за раз (ADR 0004) · `layout.py` разделы папки моделей · `narrator.py`
 мост к движку · `runner.py` подпроцессы, pid в `data/run/` · `tasks.py` фоновые
 команды движка · `jobs.py` выборка задач · `schema.py` версия схемы, миграции,
 карантин `*.bad` (ADR 0009) · `events.py` `events.jsonl` · `audit.py` комплаенс ·
@@ -184,7 +184,7 @@ frame → «Фото», take/retake → «Видео» по одной, зави
   `review.js`/`review-ui.js` — панель ревью, `progress.js`/`progress-ui.js` — панель прогресса с SSE и виртуализацией логов),
   `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`, `forms.js`, `queue.js`, `guide.js` — «Инструкция»), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
   `media.js`, `publish.js`, `settings.js`, `fields.js` — поля настроек, общие с «Настройками дайджеста»), `library/` «Статьи», `news/`,
-  `channels/`, `updates/`, `settings/` (+`settings/digest/` «Настройки дайджеста», меню «Новости»).
+  `channels/`, `updates/`, `models/` «Модели» (+`view.js`), `settings/` (+`settings/digest/` «Настройки дайджеста», меню «Новости»).
 - Тесты фронта: `app/platform/tests/js/*.test.mjs` (`node --test`, в `make lint`).
 
 ## Мост к narrator
@@ -267,7 +267,7 @@ ffmpeg — только `ffmpeg-full` (keg-only, в PATH или `AIP_FFMPEG`): �
 схемы данных, миграции, карантин · 0010 лицензии движков озвучки и голос Charon · 0011 MASTER_SPEC
 (студия видеопродакшена) внутри платформы: проекция ТЗ на стек, что не делается · 0012 Iterative Review
 и панель наблюдаемости — файлами и воркером «Монтажа», без VLM честная деградация · 0013 «Фильм» — отдельный модуль: сцены и шоты, своя
-очередь, LTX a2v вместо отдельного lip-sync.
+очередь, LTX a2v вместо отдельного lip-sync · 0014 папка моделей: разделы, выбор во вкладке, загрузка существующими скриптами, перезапуск exec.
 
 ## Запуск и проверки
 

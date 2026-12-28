@@ -310,7 +310,8 @@ class Flux2ExtrasTest(unittest.TestCase):
             proc = run("flux2-klein-9b", cwd=root, env=env)
 
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            hf_home = models_dir / photo_models.CACHE_DIR / "hf"
+            # Кэша нет нигде — он в разделе photo/; энкодер — рядом с Flux2CLI на старом месте (PRD-036).
+            hf_home = models_dir / "photo" / photo_models.CACHE_DIR / "hf"
             repo = "lmstudio-community/Qwen3-8B-MLX-4bit"
             expected = [str(hf_home), "download", repo, "--local-dir", str(models_dir / "models" / repo)]
             self.assertEqual(calls.read_text().split(), expected)

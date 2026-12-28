@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Модели — AI Platform</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/common.css">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="page-head">
+    <h1>Модели</h1>
+    <p class="muted">Где лежат локальные модели, что из них есть и что докачать. Всё работает на этом Mac.</p>
+  </header>
+
+  <main class="models">
+    <section class="panel">
+      <h2>Папка моделей</h2>
+      <form class="root-form" id="root-form">
+        <label class="field">
+          <span class="field-label">Путь к папке</span>
+          <input type="text" id="root-path" class="mono" spellcheck="false" autocomplete="off"
+            placeholder="/Volumes/External SSD/local_models">
+        </label>
+        <div class="toolbar">
+          <button type="submit" class="btn btn--secondary" id="root-check">Проверить</button>
+          <button type="button" class="btn btn--primary" id="root-save">Сохранить</button>
+        </div>
+      </form>
+      <p class="hint" id="root-source"></p>
+      <div id="restart"></div>
+      <div id="overrides"></div>
+      <p class="form-error" id="error" role="alert" hidden></p>
+    </section>
+
+    <section class="panel" aria-live="polite">
+      <div class="section-head">
+        <h2 id="summary-title">Что найдено</h2>
+        <div class="toolbar" id="bulk"></div>
+      </div>
+      <p id="summary"></p>
+      <div id="tasks" class="tasks"></div>
+      <div id="sections"></div>
+    </section>
+
+    <section class="panel" id="layout-panel" hidden>
+      <div class="section-head">
+        <h2>Порядок в папке</h2>
+        <div class="toolbar" id="layout-actions"></div>
+      </div>
+      <p class="hint">У каждого вида — своя папка: photo, video, asr, tts, avatar. Перенос — на том же диске, мгновенно и без копирования; его можно откатить. Записи твоего голоса (voices) остаются на месте.</p>
+      <div id="layout"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Что нужно на Mac</h2>
+      <p class="hint">Эти программы вкладка не ставит: скопируй команду и выполни в Терминале, затем обнови страницу.</p>
+      <div id="system"></div>
+      <form class="token-form" id="token-form">
+        <label class="field">
+          <span class="field-label">Токен Hugging Face</span>
+          <input type="password" id="token" class="mono" autocomplete="off" spellcheck="false" placeholder="hf_…">
+        </label>
+        <div class="toolbar">
+          <button type="submit" class="btn btn--secondary" id="token-save">Сохранить токен</button>
+          <button type="button" class="btn btn--link btn--danger" id="token-drop" hidden>Удалить токен</button>
+        </div>
+      </form>
+      <p class="hint" id="token-hint"></p>
+    </section>
+  </main>
+
+  <script src="/nav.js" type="module"></script>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

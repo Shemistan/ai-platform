@@ -14,6 +14,22 @@ if [ ! -d "$MODELS" ]; then
   exit 1
 fi
 
+# Раздел tts/ (PRD-036), как fetch-models.sh и models.locate: туда, если он есть или старого
+# места в корне нет; иначе — старое место, чтобы не завести вторую копию.
+place() {
+  if [ -e "$MODELS/tts/$1" ] || [ ! -e "$MODELS/$1" ]; then
+    echo "$MODELS/tts/$1"
+  else
+    echo "$MODELS/$1"
+  fi
+}
+ESPEECH="$(place ESpeech-TTS-1_RL-V2)"
+RUACCENT="$(place ruaccent)"
+SUPERTONIC="$(place supertonic3)"
+SILERO="$(place silero)"
+WHISPER="$(place faster-whisper-small)"
+VOCOS="$(place vocos-mel-24khz)"
+
 # move <откуда> <куда>: каталог или файл.
 move() {
   src=$1
@@ -33,16 +49,16 @@ move() {
   fi
 }
 
-move "$CACHE/espeech/ESpeech-TTS-1_RL-V2" "$MODELS/ESpeech-TTS-1_RL-V2"
+move "$CACHE/espeech/ESpeech-TTS-1_RL-V2" "$ESPEECH"
 rmdir "$CACHE/espeech" 2>/dev/null || true
-move "$CACHE/ruaccent" "$MODELS/ruaccent"
-move "$CACHE/supertonic3" "$MODELS/supertonic3"
+move "$CACHE/ruaccent" "$RUACCENT"
+move "$CACHE/supertonic3" "$SUPERTONIC"
 move "$CACHE/torch/hub/snakers4_silero-models_master/src/silero/model/v5_5_ru.pt" \
-  "$MODELS/silero/v5_5_ru.pt"
+  "$SILERO/v5_5_ru.pt"
 
 echo
 echo "В $MODELS:"
-du -sh "$MODELS/ESpeech-TTS-1_RL-V2" "$MODELS/ruaccent" "$MODELS/supertonic3" "$MODELS/silero" 2>/dev/null || true
-for need in faster-whisper-small/model.bin vocos-mel-24khz/config.yaml; do
-  [ -e "$MODELS/$need" ] || echo "нет $MODELS/$need — докачай: sh tools/fetch-models.sh"
+du -sh "$ESPEECH" "$RUACCENT" "$SUPERTONIC" "$SILERO" 2>/dev/null || true
+for need in "$WHISPER/model.bin" "$VOCOS/config.yaml"; do
+  [ -e "$need" ] || echo "нет $need — докачай: sh tools/fetch-models.sh"
 done

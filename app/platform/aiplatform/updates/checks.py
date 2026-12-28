@@ -165,7 +165,7 @@ def components(photo, video, *, demo: dict[str, str] | None = None) -> list[Comp
         )
     )
     for model in video_models.CATALOG:
-        local = video.models_dir / model.repo.rsplit("/", 1)[1] if video.models_dir else None
+        local = video_models.weights_dir(model, video.models_dir) if video.models_dir else None
         if model.pipeline == "wan":
             installed = demo.get("wan") or (wan_rev.group(1) if wan_rev else "")
             hint = f"Ревизия закреплена: подними WAN_REVISION в {VIDEOGEN_SETUP} и перезапусти его."

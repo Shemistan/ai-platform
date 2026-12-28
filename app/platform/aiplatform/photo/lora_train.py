@@ -193,9 +193,9 @@ def main(argv: list[str] | None = None) -> int:
         raise TrainError(f"Нет {script}: make models M={model.id} ставит mflux вместе с ним.")
     train_cmd = [str(python), "-I", "-c", TRAIN_LAUNCHER]
 
-    dataset = root / loras.DIR / "datasets" / lora.id
+    dataset = loras.root(root) / "datasets" / lora.id
     pairs = prepare_dataset(lora, dataset, args.source)
-    run_dir = root / loras.DIR / "runs" / f"{lora.id}-{time.strftime('%Y%m%d-%H%M%S')}"
+    run_dir = loras.root(root) / "runs" / f"{lora.id}-{time.strftime('%Y%m%d-%H%M%S')}"
     run_dir.mkdir(parents=True)
     config_path = run_dir / "train.json"
     config_path.write_text(
@@ -205,14 +205,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return subprocess.call([*train_cmd, "--config", str(config_path), "--dry-run"])
 
-    cache = root / models.CACHE_DIR
+    cache = models.cache_dir(root)
     env = dict(os.environ, HF_HOME=str(cache / "hf"), MFLUX_CACHE_DIR=str(cache / "mflux"))
     code = subprocess.call([*train_cmd, "--config", str(config_path)], env=env)
     if code != 0:
         resume = f"{script} --resume <чекпоинт.zip>"
         print(f"mflux-train завершился с кодом {code}; продолжить: {resume}", file=sys.stderr)
         return code
-    target = latest_adapter(run_dir, root / loras.DIR / lora.file)
+    target = latest_adapter(run_dir, loras.root(root) / lora.file)
     print(f"✓ LoRA готова: {target} — в «Фото» у {model.label} появится «{lora.label}»")
     return 0
 
