@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import signal
+import sys
 import threading
 import time
 import uuid
@@ -117,6 +118,8 @@ class Context:
     uploads: UploadStore
     notifier: Notifier
     modules: dict[str, Module] = field(default_factory=dict)
+    # Перезапуск процесса (вкладка «Модели», PRD-036): ставит main(); None — запуск не из main (тесты).
+    restart: Callable[[], None] | None = None
 
 
 ModulesFactory = Callable[[Context], list[Module]]
@@ -129,6 +132,7 @@ def default_modules(ctx: Context) -> list[Module]:
     from aiplatform.channels.service import ChannelsModule
     from aiplatform.film.service import FilmModule
     from aiplatform.library.service import LibraryModule
+    from aiplatform.models.service import ModelsModule
     from aiplatform.montage.service import MontageModule
     from aiplatform.motion.service import MotionModule
     from aiplatform.news.service import NewsModule
@@ -153,6 +157,7 @@ def default_modules(ctx: Context) -> list[Module]:
         NewsModule(ctx),
         ChannelsModule(ctx),
         UpdatesModule(ctx),
+        ModelsModule(ctx),
         SettingsModule(ctx),
     ]
 
@@ -172,6 +177,7 @@ NAV_GROUPS = {
     "library": "articles",
     "channels": "service",
     "updates": "service",
+    "models": "service",
     "settings": "service",
 }
 # Подписи групп — меню шапки (UX-028); группа из одной вкладки рисуется простой ссылкой.
@@ -247,6 +253,7 @@ class App:
         self.config = config
         self.started = time.monotonic()
         self.stopping = False  # пришёл SIGTERM: новые задачи не принимаются (503)
+        self.restarting = False  # после остановки — exec себя заново (restart_process)
         self.closed = False
         # Каталог данных — только владельцу: подписчики, логи, задачи (SEC-010).
         config.data_dir.mkdir(mode=perms.PRIVATE_DIR, parents=True, exist_ok=True)
@@ -291,8 +298,8 @@ class App:
         models = self.models_dir()
         if models is not None and not models.is_dir():
             out.append(
-                f"Каталог моделей {models} не найден — внешний диск не примонтирован? "
-                "Подключи его или задай AIP_MODELS_DIR."
+                f"Папка моделей {models} не найдена — внешний диск не подключён? "
+                "Подключи его или выбери папку во вкладке «Модели» (Сервис → Модели)."
             )
         for module in self.modules.values():
             out.extend(module.problems())
@@ -668,6 +675,20 @@ def request_stop(server: ThreadingHTTPServer, app: App, reason: str) -> None:
     threading.Thread(target=stop, name="shutdown", daemon=True).start()
 
 
+def restart_process() -> None:
+    """Запускает сервер заново в том же процессе (pid тот же — launchd и make run не замечают).
+
+    Перед exec в окружение дописываются строки local.mk: их пишет setup-model.sh (пути к
+    пайплайнам, AIP_MODELS_DIR), и поставленное из вкладки «Модели» подхватывается без терминала.
+    """
+    for key, value in config_module.read_local_mk(config_module.SERVICE_DIR / config_module.LOCAL_MK).items():
+        os.environ[key] = value
+    log.event("process.restart", pid=os.getpid())
+    log.close()
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
+
 def main() -> None:
     if os.environ.get("AIP_BACKEND") != "fake":  # демо не получает боевых токенов
         config_module.load_env_file(os.environ)
@@ -675,10 +696,20 @@ def main() -> None:
         config = config_module.load()
     except config_module.ConfigError as exc:
         raise SystemExit(f"ai-platform не запущен: {exc}") from exc
+    # Корень папки моделей (вкладка «Модели») — и подпроцессам, которые берут окружение процесса.
+    for name in (config_module.MODELS_ENV, config_module.NARRATOR_MODELS_ENV):
+        if config.env.get(name):
+            os.environ[name] = config.env[name]
     log_path = log.setup(config.data_dir, stderr=config_module.flag(config.env, "AIP_LOG_STDERR"))
     server, app = make_server(config)
     host, port = server.server_address[:2]
     signal.signal(signal.SIGTERM, lambda signum, _frame: request_stop(server, app, signal.Signals(signum).name))
+
+    def restart() -> None:
+        app.restarting = True
+        request_stop(server, app, "restart")
+
+    app.ctx.restart = restart
     log.event("process.start", host=host, port=port, backend=config.backend, pid=os.getpid())
     for orphan in app.orphans:
         print(f"⚠ погашен процесс прошлого запуска: {' '.join(orphan['argv'])[:120]}")
@@ -699,6 +730,8 @@ def main() -> None:
         server.server_close()
         app.close()
         log.event("process.stop", duration_s=round(time.monotonic() - started, 1))
+        if app.restarting:
+            restart_process()
         log.close()
 
 

@@ -1,0 +1,18 @@
+/* Вкладка «Модели» (PRD-036): общие компоненты — из ui.css, здесь только раскладка вкладки. */
+.models { display: grid; gap: var(--sp-5); max-width: var(--container); margin: 0 auto; padding: var(--sp-4) var(--sp-6) var(--sp-12); }
+@media (max-width: 960px) { .models { padding-inline: var(--sp-4); } }
+.models .panel { display: grid; gap: var(--sp-3); }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+.section-head h2 { margin: 0; flex: 1 1 240px; }
+.root-form, .token-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.root-form .field, .token-form .field { flex: 1 1 360px; }
+.models .section { display: grid; gap: var(--sp-2); margin-top: var(--sp-3); }
+.models .section h3 { margin: 0; font-size: var(--fs-md); }
+.data-table td.size { white-space: nowrap; font-size: var(--fs-sm); }
+.data-table td.do { text-align: right; white-space: nowrap; }
+.path { font-family: var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.moves { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-5); font-size: var(--fs-sm); }
+.checks { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.checks li { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.checks .how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.checks code { user-select: all; overflow-wrap: anywhere; font-size: var(--fs-sm); }

@@ -134,7 +134,7 @@ GPU-замка. Команды: фото/видео/расшифровка/ди�
 | POST | `restart` | перезапуск (409, если заняты) |
 | POST | `install` `{ids:[…]}` или `{set:"missing"\|"recommended"}` | задачи загрузки; 409 без места |
 | POST | `tasks/<id>/cancel` | отмена |
-| PUT | `token` `{token}` / DELETE `token` | токен HF в `.env` |
+| POST | `token` `{token}` / `token/delete` | токен HF в `.env` (у сервера только GET и POST) |
 | GET | `layout` | план переноса и конфликты |
 | POST | `layout/apply`, `layout/undo` | перенос и откат |
 

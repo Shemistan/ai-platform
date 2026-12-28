@@ -136,8 +136,8 @@ make run
 дописывает в `local.mk` строки `AIP_MODELS_DIR`, `AIP_PHOTO_*`,
 `AIP_VIDEO_*`, `AIP_AVATAR_*`, `AIP_MONTAGE_*`, не трогая остальные. Повтор докачивает недостающее. Для
 FLUX.2 проверяет шейдеры MLX у Flux2CLI, ставит энкодер Klein и её сжатую копию (без неё — GPU Timeout).
-Нет внешнего диска — `make models M=z-image-turbo AIP_MODELS_DIR=~/local_models`;
-перенести скачанное на другой диск — `make move-models TO=~/local_models`.
+Проще — вкладка «Модели» (`/models/`): папка, что найдено, «Скачать» и порядок по разделам.
+Нет внешнего диска — `AIP_MODELS_DIR=~/local_models`; на другой диск — `make move-models TO=…`.
 
 Закрытые лицензией веса (FLUX.2, Ideogram 4, LTX-2.5): принять условия на странице модели
 на Hugging Face, создать токен Read и запустить `HF_TOKEN=hf_… make models M=<id>`.

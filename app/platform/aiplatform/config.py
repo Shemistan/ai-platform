@@ -65,6 +65,24 @@ def load_env_file(environ: MutableMapping[str, str]) -> Path:
     return path
 
 
+LOCAL_MK = "local.mk"  # app/platform/local.mk: свои пути (AIP_*), пишет и setup-model.sh; Makefile экспортирует
+_MK_LINE = re.compile(r"^(AIP_[A-Z0-9_]+)\s*[:?]?=\s*(.*)$")
+
+
+def read_local_mk(path: Path) -> dict[str, str]:
+    """Переменные AIP_* из local.mk так, как их видит make: значение — как есть, кавычки не снимаются
+    (`AIP_PHOTO_FLUX2_CMD="/путь/Flux2CLI"` разбирает shlex). Файла нет — пусто; последняя строка главнее."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        if m := _MK_LINE.match(line.strip()):
+            out[m[1]] = m[2].strip()
+    return out
+
+
 def pick(env: Mapping[str, str], *names: str, default: str = "") -> str:
     """Первое непустое значение из имён по порядку; пусто = не задано."""
     for name in names:
@@ -89,6 +107,12 @@ class Config:
     env: Mapping[str, str] = field(default_factory=dict, repr=False)
     auth_token: str = field(default="", repr=False)  # AIP_AUTH_TOKEN: доступ не с loopback (SEC-007)
     allowed_hosts: tuple[str, ...] = ()  # AIP_ALLOWED_HOSTS: свои имена в Host помимо loopback (SEC-002)
+    models_source: str = "default"  # откуда корень папки моделей: settings | env | default (PRD-036)
+
+    @property
+    def models_dir(self) -> Path:
+        """Корень папки моделей: вкладка «Модели» → AIP_MODELS_DIR → внешний SSD."""
+        return Path(pick(self.env, MODELS_ENV, default=DEFAULT_MODELS_DIR)).expanduser()
 
     @property
     def fake(self) -> bool:
@@ -101,6 +125,24 @@ class Config:
     @property
     def settings(self) -> Settings:
         return settings_module.at(self.data_dir)
+
+
+MODELS_ENV = "AIP_MODELS_DIR"
+NARRATOR_MODELS_ENV = "NARRATOR_MODELS_DIR"
+
+
+def models_root(env: MutableMapping[str, str], data_dir: Path) -> str:
+    """Корень папки моделей в env: выбранный во вкладке «Модели» (settings.json) главнее
+    AIP_MODELS_DIR; narrator получает тот же корень, если ему не задан свой. Возвращает, откуда он."""
+    has_file = (data_dir / settings_module.FILE).is_file()
+    chosen = settings_module.at(data_dir).load()["models_dir"] if has_file else ""
+    if chosen:
+        env[MODELS_ENV] = env[NARRATOR_MODELS_ENV] = chosen
+        return "settings"
+    if env.get(MODELS_ENV):
+        env.setdefault(NARRATOR_MODELS_ENV, env[MODELS_ENV])
+        return "env"
+    return "default"
 
 
 def default_font() -> str:
@@ -199,7 +241,9 @@ def load(env: Mapping[str, str] | None = None) -> Config:
     data_dir = data_dir.resolve()
     _guard_tests(data_dir)
     host = pick(env, "AIP_HOST", default="127.0.0.1").strip()
+    models_source = models_root(env, data_dir)
     return Config(
+        models_source=models_source,
         auth_token=_auth(host, pick(env, "AIP_AUTH_TOKEN").strip()),
         allowed_hosts=tuple(h.strip().lower() for h in pick(env, "AIP_ALLOWED_HOSTS").split(",") if h.strip()),
         data_dir=data_dir,
