@@ -240,7 +240,7 @@ curl -s -X POST -H 'X-AIP: 1' -H 'Content-Type: application/json' \
 | POST | `/api/models/tasks/{task_id}/cancel` | — | JSON | — |
 | POST | `/api/models/token` | JSON | JSON | — |
 | POST | `/api/models/token/delete` | — | JSON | — |
-| GET | `/api/models/layout` | — | JSON | Папка, с которой работает сервис сейчас. В демо без своей — папка в данных демо |
+| GET | `/api/models/layout` | — | JSON | План переноса; размеры чужих папок (обход всего дерева) — только для рабочей папки и с кэшем |
 | POST | `/api/models/layout/{action}` | — | JSON | `{action}`: apply, undo |
 
 ### `montage`
