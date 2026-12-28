@@ -182,7 +182,7 @@ frame → «Фото», take/retake → «Видео» по одной, зави
   `tokens.css` (все цвета/размеры), `ui.css` (компоненты), `common.css` (шапка, база).
 - Вкладки: `today/` «Сегодня» (+`core/today.js`), пространства (PRD-033) `generate/`, `newsroom/`, `articles/` (альбом — `core/album.js`, выпуски — `core/releases.js`), `photo/` (+`exif.js`, `geometry.js`), `video/` (+`frames.js`), `audio/`, `avatar/` (+`form.js`), `transcribe/` (+`view.js`), `montage/` (+`plan.js`, `stages.js`, `storyboard.js`,
   `review.js`/`review-ui.js` — панель ревью, `progress.js`/`progress-ui.js` — панель прогресса с SSE и виртуализацией логов),
-  `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`, `forms.js`, `queue.js`), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
+  `film/` «Фильм» (`timeline.js`, `inspector.js`, `heroes.js`, `player.js`, `forms.js`, `queue.js`, `guide.js` — «Инструкция»), `board/` «Выпуски», `studio/` (`state.js`, `create.js`, `steps.js`, `head.js`,
   `media.js`, `publish.js`, `settings.js`, `fields.js` — поля настроек, общие с «Настройками дайджеста»), `library/` «Статьи», `news/`,
   `channels/`, `updates/`, `settings/` (+`settings/digest/` «Настройки дайджеста», меню «Новости»).
 - Тесты фронта: `app/platform/tests/js/*.test.mjs` (`node --test`, в `make lint`).

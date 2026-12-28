@@ -4,6 +4,7 @@ import {
   poller, reconcile, safe, seconds, statusChip, toast,
 } from "/ui.js";
 import { button, check, field, flushEdits, formDialog, onEdit, uploadButton } from "./forms.js";
+import { guidePage } from "./guide.js";
 import { heroLibrary } from "./heroes.js";
 import { inspector } from "./inspector.js";
 import { activeTake, createPlayer, frameUrl } from "./player.js";
@@ -26,7 +27,12 @@ function newProject(config) {
 async function projectList(config, signal) {
   fill($("actions"), button([icon("plus"), "Новый фильм"], () => newProject(config), "primary"));
   const { projects } = await api("GET", `${API}/projects`, undefined, { signal });
-  if (!projects.length) return fill($("film"), h("p", { class: "panel empty" }, "Создай новый фильм. Сцены и шоты можно добавить вручную или из сценария."));
+  if (!projects.length) {
+    return fill($("film"), h("div", { class: "panel empty" },
+      h("p", {}, "Создай новый фильм. Сцены и шоты можно добавить вручную или из сценария."),
+      h("p", {}, "Первый раз? ", h("a", { class: "btn--link", href: "#/guide" }, "Открой пошаговую инструкцию"),
+        " — по ней получится короткая серия с тремя героями.")));
+  }
   const list = h("div", { class: "album-grid projects" });
   fill($("film"), list);
   for (const project of projects) {
@@ -424,11 +430,14 @@ async function route(config) {
   const { signal } = routeController;
   const pid = location.hash.match(/^#\/p\/([a-f0-9]+)$/)?.[1];
   const heroes = location.hash === "#/heroes";
-  $("projects").setAttribute("aria-pressed", String(!pid && !heroes));
+  const guide = location.hash === "#/guide";
+  $("projects").setAttribute("aria-pressed", String(!pid && !heroes && !guide));
   $("heroes").setAttribute("aria-pressed", String(heroes));
+  $("guide").setAttribute("aria-pressed", String(guide));
   fill($("actions"));
   fill($("film"), h("p", { class: "empty" }, "Загрузка…"));
-  if (pid || heroes) watch(config, pid, signal);
+  if (guide) await guidePage(signal);
+  else if (pid || heroes) watch(config, pid, signal);
   else await projectList(config, signal);
 }
 
@@ -437,6 +446,7 @@ async function init() {
   $("demo").hidden = config.backend !== "fake";
   $("projects").onclick = () => (location.hash = "#/");
   $("heroes").onclick = () => (location.hash = "#/heroes");
+  $("guide").onclick = () => (location.hash = "#/guide");
   window.addEventListener("hashchange", safe(() => route(config)));
   window.addEventListener("pagehide", flushEdits);
   document.addEventListener("visibilitychange", () => {

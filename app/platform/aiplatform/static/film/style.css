@@ -111,3 +111,49 @@
   .timeline .range-row { min-width: 0; }
   .preview .toolbar input[type="range"] { flex-basis: 100%; order: 1; }
 }
+
+/* Инструкция: оглавление слева, шаги справа. [[Метка]] — надпись платформы. */
+.guide { display: grid; grid-template-columns: minmax(calc(4 * var(--sp-12)), 1fr) minmax(0, 3fr); gap: var(--sp-4); align-items: start; }
+.guide-body { display: grid; gap: var(--sp-4); min-width: 0; }
+.guide-toc { position: sticky; top: calc(var(--sp-12) + var(--sp-4)); gap: var(--sp-1); }
+.guide-toc h3 { margin: 0 0 var(--sp-1); }
+.guide-toc-item {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
+  padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm);
+  background: none; color: inherit; text-align: left; font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.guide-toc-item:hover { background: var(--sunken); }
+.guide-toc-item.next { background: var(--info-bg); font-weight: var(--fw-bold); }
+.guide-toc-item.done { color: var(--muted); }
+.guide-step { scroll-margin-top: calc(var(--sp-12) + var(--sp-4)); }
+.guide-title { display: flex; align-items: center; gap: var(--sp-2); }
+.step-num {
+  display: inline-grid; place-items: center; flex: none;
+  width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-pill);
+  background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-bold);
+}
+.step-num.small { width: var(--sp-6); height: var(--sp-6); font-size: var(--fs-xs); background: var(--sunken); color: var(--text); }
+.step-num.done, .done > .step-num { background: var(--success-bg); color: var(--success); }
+.guide-list { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); line-height: var(--lh-body); }
+.ui-label {
+  padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--sunken);
+  font-weight: var(--fw-bold); white-space: nowrap;
+}
+.ui-label::before { content: "«"; color: var(--muted); }
+.ui-label::after { content: "»"; color: var(--muted); }
+.note.tone-warning, .note.tone-success { background: var(--tone-bg); }
+.guide-hero { display: grid; gap: var(--sp-2); padding: var(--sp-3); }
+.guide-hero h4 { margin: 0; }
+.copy-block { display: grid; gap: var(--sp-1); min-width: 0; }
+.copy-block .toolbar { justify-content: space-between; }
+.copy-block pre {
+  margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--sunken);
+  white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); max-height: calc(8 * var(--sp-12)); overflow: auto;
+}
+.guide-terms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.guide-terms dt { font-weight: var(--fw-bold); }
+.guide-terms dd { margin: 0; }
+@media (max-width: 960px) {
+  .guide { grid-template-columns: minmax(0, 1fr); }
+  .guide-toc { position: static; }
+}
