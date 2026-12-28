@@ -235,9 +235,32 @@ export function jobProgress(job, { onCancel, elapsed = seconds } = {}) {
   );
 }
 
-export function logBlock(lines, title = "Лог") {
+// Раскрытые логи по ключу (id задачи, проекта): карточку перерисовывает опрос раз в секунду, а
+// раскрытый лог и место прокрутки должны это пережить. scroll null — лог у конца и идёт за новыми строками.
+const openLogs = new Map();
+
+export function logBlock(lines, title = "Лог", key = "") {
   if (!lines || !lines.length) return null;
-  return h("details", { class: "disclosure log-wrap" }, h("summary", {}, `${title} (${lines.length})`), h("pre", { class: "log" }, lines.join("\n")));
+  const pre = h("pre", { class: "log" }, lines.join("\n"));
+  const id = key ? `${key}\u0000${title}` : "";
+  const details = h("details", { class: "disclosure log-wrap", open: Boolean(id && openLogs.has(id)) }, h("summary", {}, `${title} (${lines.length})`), pre);
+  if (!id) return details;
+  const restore = () => {
+    const scroll = openLogs.get(id)?.scroll;
+    pre.scrollTop = scroll ?? pre.scrollHeight;
+  };
+  details.addEventListener("toggle", () => {
+    if (!details.open) openLogs.delete(id);
+    else if (!openLogs.has(id)) openLogs.set(id, { scroll: null });
+    restore();
+  });
+  pre.addEventListener("scroll", () => {
+    if (!details.open || !pre.isConnected) return;
+    const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
+    openLogs.set(id, { scroll: atEnd ? null : pre.scrollTop });
+  });
+  if (details.open) requestAnimationFrame(restore); // в DOM узел попадёт после возврата
+  return details;
 }
 
 // --- Общие компоненты вкладок движка ---
@@ -437,7 +460,7 @@ export function taskCard(task, { onCancel, full = false } = {}) {
       active && onCancel ? h("button", { type: "button", class: "btn btn--link btn--danger", onclick: busyClick(() => onCancel(task), `cancel:${task.id}`) }, "Отменить") : null,
     ),
     task.error ? h("p", { class: "job-error" }, task.error) : null,
-    full ? logBlock(task.log) : task.last && active ? h("div", { class: "task-last" }, task.last) : null,
+    full ? logBlock(task.log, "Лог", task.id) : task.last && active ? h("div", { class: "task-last" }, task.last) : null,
   );
 }
 

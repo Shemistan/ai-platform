@@ -90,7 +90,7 @@ function renderJob() {
   renderedKey = key;
   const blocks = [head(j)];
   if (isActive(j)) blocks.push(progress(j));
-  if (j.status === "failed") blocks.push(h("section", { class: "panel stack" }, h("p", { class: "job-error", role: "alert" }, j.error), logBlock(j.log)));
+  if (j.status === "failed") blocks.push(h("section", { class: "panel stack" }, h("p", { class: "job-error", role: "alert" }, j.error), logBlock(j.log, "Лог", j.id)));
   if (j.status === "canceled") blocks.push(h("section", { class: "panel" }, h("p", { class: "muted" }, "Отменено.")));
   if (j.status === "done") blocks.push(result(j));
   if (!isActive(j)) blocks.push(options(j));
@@ -353,7 +353,7 @@ function progress(j) {
     jobProgress(j, { onCancel: () => cancel(j) }),
     rows.length ? h("p", { class: "muted small stage-summary" }, [info.step, info.elapsed && `прошло ${info.elapsed}`, info.left].filter(Boolean).join(" · ")) : null,
     rows.length ? h("ol", { class: "stages" }, ...rows.map(stageRow)) : null,
-    logBlock(j.log),
+    logBlock(j.log, "Лог", j.id),
   );
 }
 

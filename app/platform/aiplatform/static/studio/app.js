@@ -97,7 +97,7 @@ export function show(project) {
         : null,
       { key: "stepper", sig: sig(statuses), build: () => renderStepper(project) },
       { key: "steps", sig: sig(), build: () => h("div", { class: "steps" }) },
-      { key: "log", sig: sig(project.log), build: () => h("div", { class: "panel" }, logBlock(project.log, "Журнал выпуска") || h("p", { class: "muted small" }, "Журнал пуст.")) },
+      { key: "log", sig: sig(project.log), build: () => h("div", { class: "panel" }, logBlock(project.log, "Журнал выпуска", project.id) || h("p", { class: "muted small" }, "Журнал пуст.")) },
     ].filter(Boolean),
     project.id,
   );

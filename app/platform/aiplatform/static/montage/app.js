@@ -404,7 +404,7 @@ function progress(p) {
     jobProgress(p, { onCancel: () => act(p, "cancel") }),
     rows.length ? h("p", { class: "muted small stage-summary" }, [info.step, info.elapsed && `прошло ${info.elapsed}`, info.left].filter(Boolean).join(" · ")) : null,
     rows.length ? h("ol", { class: "stages" }, ...rows.map(stageRow)) : null,
-    logBlock(p.log),
+    logBlock(p.log, "Лог", p.id),
   );
 }
 

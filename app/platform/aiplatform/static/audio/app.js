@@ -372,7 +372,7 @@ function renderJob(job) {
         active ? null : h("button", { type: "button", class: "btn btn--link btn--danger", onclick: safe(() => remove(job)) }, "Удалить"),
       ),
       checkBlock(job.check),
-      logBlock(job.log),
+      logBlock(job.log, "Лог", job.id),
     ),
   );
 }

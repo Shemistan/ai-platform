@@ -180,8 +180,32 @@ async function install(body) {
 
 const cancel = (task) => api("POST", `${API}/tasks/${task.id}/cancel`).then(refresh).catch((err) => showError(err.message));
 
+// Список задач в /state — без логов (лог отдаёт только /tasks/<id>). Последняя полная версия каждой
+// задачи живёт здесь, иначе опрос состояния раз в 3 с затирал бы лог, который рисует followTask.
+const fullTasks = new Map();
+const loading = new Set();
+
+function withLog(task) {
+  const full = fullTasks.get(task.id);
+  return full && !task.log ? { ...task, log: full.log } : task;
+}
+
+function loadLog(task) {
+  if (active(task) || fullTasks.has(task.id) || loading.has(task.id)) return;
+  loading.add(task.id); // завершённая задача: лог один раз, дальше он не меняется
+  api("GET", `${API}/tasks/${task.id}`)
+    .then((full) => {
+      fullTasks.set(task.id, full);
+      renderTasks(view.state?.tasks || []);
+    })
+    .catch(() => {})
+    .finally(() => loading.delete(task.id));
+}
+
 function renderTasks(tasks) {
-  fill($("tasks"), ...tasks.filter((t, i) => active(t) || i === 0).map((t) => taskCard(t, { full: true, onCancel: active(t) ? () => cancel(t) : null })));
+  const shown = tasks.filter((t, i) => active(t) || i === 0);
+  shown.forEach(loadLog);
+  fill($("tasks"), ...shown.map((t) => taskCard(withLog(t), { full: true, onCancel: active(t) ? () => cancel(t) : null })));
 }
 
 const followed = new Set();
@@ -190,6 +214,7 @@ function follow(task) {
   if (followed.has(task.id)) return;
   followed.add(task.id);
   followTask(`${API}/tasks/${task.id}`, (t) => {
+    fullTasks.set(t.id, t);
     const others = (view.state?.tasks || []).filter((x) => x.id !== t.id);
     renderTasks([t, ...others]);
   })
